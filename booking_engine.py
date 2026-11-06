@@ -257,63 +257,310 @@ class BookingEngine:
             "status": past.status,
         } for past in past_requests]
 
+    # =======================================================================
+    # Paying (PalcosMX holds the money: see payments.py for the rules)
+    # =======================================================================
+
     def submit_payment(self, request_id: str, provider: str, token: str,
                         amount: float, deposit: float) -> RentRequest:
-        """Submit payment(): the simulated, self-reported flow. Only allowed
-        while Stripe isn't configured — with Stripe, use start_checkout /
-        confirm_checkout so the booking is locked by a verified charge."""
+        """Legacy simulated, self-reported payment. Only while Stripe isn't
+        configured; it just runs the (simulated) checkout."""
         if payments.is_configured():
             raise ValueError("El pago se realiza con tarjeta a través de Stripe.")
-        return self.process_payment(request_id, provider, token, amount, deposit)
+        _, request = self.start_checkout(request_id)
+        return request
+
+    def payment_plan(self, request: RentRequest) -> dict:
+        return payments.plan_for(request.price, request.date)
+
+    def cancellation_preview(self, request: RentRequest, cancelled_by: str = "renter") -> Optional[dict]:
+        """What a cancellation now would refund; None when there is nothing
+        to cancel."""
+        if request.status not in ("accepted", "reserved", "paid"):
+            return None
+        pay = request.payment or {}
+        return payments.refund_for(request.price, pay.get("paid_total", 0.0),
+                                   pay.get("reservation_fee", 0.0), request.date, cancelled_by)
 
     def start_checkout(self, request_id: str) -> tuple[Optional[str], RentRequest]:
-        """Begin paying an accepted request. With Stripe configured, creates
-        a Checkout Session and returns its URL for the renter to be sent to
-        (the request stays 'accepted' until confirm_checkout). Without it,
-        falls back to the simulated payment and returns (None, paid request)."""
+        """Begin a payment: the first one for an accepted request (the full
+        price, or the reservation fee when the event is far out) or the
+        outstanding balance of a reserved one. Returns the Stripe Checkout
+        URL to send the renter to. Without Stripe configured the charge is
+        simulated right away and the URL is None."""
         request = self._get_request(request_id)
-        if request.status == "paid":
+        if request.status in ("paid", "completed"):
             return None, request
-        if request.status != "accepted":
-            raise ValueError("Request must be accepted before payment can be submitted")
+        pay = dict(request.payment or {})
 
-        if not payments.is_configured():
-            return None, self.process_payment(
-                request_id, "simulated", "tok_demo", request.price,
-                payments.deposit_for(request.price))
+        if request.status == "accepted":
+            plan = self.payment_plan(request)
+            kind = plan["mode"]  # "reservation" | "full"
+            amount = plan["charge_now"]
+            label = "Anticipo de reservación" if kind == "reservation" else "Pago total"
+            pay.update({
+                "provider": "stripe",
+                "currency": payments.CURRENCY,
+                "price": request.price,
+                "reservation_fee": plan["reservation_fee"],
+                "balance": plan["balance"],
+                "balance_due_at": plan["balance_due_at"],
+                "balance_deadline": plan["balance_deadline"],
+                "balance_status": "scheduled" if kind == "reservation" else "not_applicable",
+                "deposit": {"amount": plan["deposit"], "status": "pending", "intent_id": None},
+                "charges": [],
+                "refunds": [],
+                "paid_total": 0.0,
+                "platform_fee": payments.money(request.price * payments.PLATFORM_FEE_RATE),
+                "owner_share": payments.money(request.price * (1 - payments.PLATFORM_FEE_RATE)),
+                "payout_status": "held",  # escrow: released to the owner after the event (Connect, later)
+            })
+        elif request.status == "reserved" and pay.get("balance_status") in ("scheduled", "action_required"):
+            kind, amount, label = "balance", pay["balance"], "Saldo de la reservación"
+        else:
+            raise ValueError("Request must be accepted before payment can be submitted")
 
         renter = self._get_user(request.renter_id)
         box = self._get_box(request.box_id)
         stadium = self.get_stadium(box.stadium_id)
-        started = payments.start_checkout(request, renter, box, stadium.name if stadium else "")
-        # Reassign (JSON column): remember the session so confirm can check it.
-        request.payment = {
-            "provider": "stripe",
-            "status": "checkout_pending",
-            "checkout_session_id": started["checkout_session_id"],
+        started = payments.start_checkout(request, renter, box, stadium.name if stadium else "",
+                                          amount, label)
+        pay.update({
             "customer_id": started["customer_id"],
-        }
+            "checkout_session_id": started["checkout_session_id"],
+            "checkout_kind": kind,
+            "checkout_amount": amount,
+        })
+        request.payment = pay  # reassign: JSON column
         db_session.flush()
+        if started["url"] is None:  # simulated
+            return None, self.confirm_checkout(request_id, started["checkout_session_id"])
         return started["url"], request
 
     def confirm_checkout(self, request_id: str, checkout_session_id: str) -> RentRequest:
-        """Finish paying: verify the Checkout Session with Stripe, authorize
-        the deposit hold and lock the booking (process_payment). Safe to
-        call more than once — the renter's return and the webhook both do."""
+        """The renter is back from Stripe (or the webhook fired): verify the
+        session, record the charge and move the booking along. Safe to call
+        more than once."""
         request = self._get_request(request_id)
-        if request.status == "paid":
+        if request.status in ("paid", "completed"):
             return request
-        if request.status != "accepted":
+        if request.status not in ("accepted", "reserved"):
             raise ValueError("Request must be accepted before payment can be submitted")
-        pending = (request.payment or {}).get("checkout_session_id")
-        if pending and pending != checkout_session_id:
+        pay = dict(request.payment or {})
+        if pay.get("checkout_session_id") != checkout_session_id:
+            if pay.get("checkout_session_id") is None:
+                return request  # already confirmed by the other path
             raise payments.PaymentError("La sesión de pago no corresponde a esta solicitud.")
 
         details = payments.confirm_checkout(checkout_session_id, request)
         if details is None:
             raise payments.PaymentError("El pago aún no se ha completado.")
-        return self.process_payment(request_id, details["provider"], details["token"],
-                                    details["amount"], details["deposit"], details)
+        kind = pay.pop("checkout_kind")
+        amount = details["amount"] if details["amount"] is not None else pay.get("checkout_amount")
+        pay.pop("checkout_session_id", None)
+        pay.pop("checkout_amount", None)
+        pay["payment_method_id"] = details["payment_method_id"]
+        if details.get("customer_id"):
+            pay["customer_id"] = details["customer_id"]
+        self._record_charge(pay, kind, details["intent_id"], amount)
+        request.payment = pay
+        db_session.flush()
+
+        if kind == "reservation":
+            self._lock_booking(request, "reserved")
+            renter = self._get_user(request.renter_id)
+            notifications.send_reservation_paid_email(renter, self._get_box(request.box_id), request)
+        else:
+            if kind == "balance":
+                pay = dict(request.payment); pay["balance_status"] = "paid"; request.payment = pay
+            self._settle(request)
+        db_session.flush()
+        return request
+
+    def collect_balance(self, request_id: str) -> RentRequest:
+        """Runner: charge the outstanding balance to the saved card once the
+        event is within the reservation window. On a decline the renter is
+        asked to pay it through Checkout before the deadline."""
+        request = self._get_request(request_id)
+        pay = dict(request.payment or {})
+        if request.status != "reserved" or pay.get("balance_status") not in ("scheduled", "action_required"):
+            return request
+        renter = self._get_user(request.renter_id)
+        box = self._get_box(request.box_id)
+        result = payments.charge_saved_card(
+            pay["customer_id"], pay.get("payment_method_id"), pay["balance"],
+            f"Saldo de la reservación · solicitud {request.id}", request.id, "balance")
+        if result["status"] == "succeeded":
+            self._record_charge(pay, "balance", result["intent_id"], pay["balance"])
+            pay["balance_status"] = "paid"
+            request.payment = pay
+            db_session.flush()
+            self._settle(request)
+            notifications.send_balance_charged_email(renter, box, request)
+        else:
+            already_asked = pay.get("balance_status") == "action_required"
+            pay["balance_status"] = "action_required"
+            pay["balance_failure"] = result["status"]
+            request.payment = pay
+            db_session.flush()
+            if not already_asked:
+                notifications.send_balance_failed_email(renter, box, request)
+        return request
+
+    def cancel_booking(self, request_id: str, cancelled_by: str, reason: str = "") -> RentRequest:
+        """Cancel an accepted/reserved/paid booking and refund per policy
+        (payments.refund_for). `cancelled_by` is 'renter', 'owner' or
+        'system' (unpaid balance: treated like a renter cancellation)."""
+        request = self._get_request(request_id)
+        if request.status not in ("accepted", "reserved", "paid"):
+            raise ValueError("Esta solicitud ya no se puede cancelar.")
+        pay = dict(request.payment or {})
+        box = self._get_box(request.box_id)
+        renter = self._get_user(request.renter_id)
+
+        outcome = payments.refund_for(request.price, pay.get("paid_total", 0.0),
+                                      pay.get("reservation_fee", 0.0), request.date,
+                                      "owner" if cancelled_by == "owner" else "renter")
+        # Refund the most recent charges first until the amount is covered.
+        to_refund = outcome["refund"]
+        refunds = list(pay.get("refunds", []))
+        for charge in reversed(pay.get("charges", [])):
+            if to_refund <= 0:
+                break
+            part = min(to_refund, charge["amount"])
+            done = payments.refund(charge["intent_id"], part, request.id, f"cancelled_by_{cancelled_by}")
+            refunds.append({**done, "charge_intent_id": charge["intent_id"], "kind": charge["kind"],
+                            "at": payments.now().isoformat()})
+            to_refund = payments.money(to_refund - part)
+        deposit = dict(pay.get("deposit") or {})
+        if deposit.get("status") == "authorized":
+            payments.release_deposit(deposit.get("intent_id"))
+            deposit["status"] = "released"
+        pay.update({
+            "refunds": refunds,
+            "refunded_total": payments.money(sum(r["amount"] for r in refunds)),
+            "kept_total": outcome["kept"],
+            "deposit": deposit,
+            "balance_status": "cancelled" if pay.get("balance_status") in ("scheduled", "action_required") else pay.get("balance_status"),
+            "payout_status": "n/a",
+            "cancellation": {"by": cancelled_by, "rule": outcome["rule"], "reason": reason,
+                             "at": payments.now().isoformat()},
+        })
+        request.payment = pay
+        request.status = "cancelled"
+        request.reject_reason = reason or outcome["text"]
+        box.set_request_status(request.id, "cancelled", request.reject_reason)
+        self._unlock_booking(request, box)
+        db_session.flush()
+
+        owner = self._get_user(box.owner_id)
+        notifications.send_booking_cancelled_email(renter, owner, box, request, outcome, cancelled_by)
+        return request
+
+    def claim_deposit(self, request_id: str, amount: float, reason: str) -> RentRequest:
+        """Owner keeps part (or all) of the deposit for damages. Allowed
+        from the event date until the runner releases the hold."""
+        request = self._get_request(request_id)
+        pay = dict(request.payment or {})
+        deposit = dict(pay.get("deposit") or {})
+        if request.status not in ("paid", "completed") or deposit.get("status") != "authorized":
+            raise ValueError("No hay un depósito retenido para esta reserva.")
+        if payments.now() < payments.event_start(request.date):
+            raise ValueError("El depósito solo se puede reclamar después del evento.")
+        if not reason.strip():
+            raise ValueError("Describe el motivo de la reclamación.")
+        amount = payments.money(amount)
+        if amount <= 0 or amount > deposit["amount"]:
+            raise ValueError(f"El monto debe estar entre $1 y ${deposit['amount']:,.2f} MXN.")
+        captured = payments.capture_deposit(deposit["intent_id"], amount)
+        deposit.update({"status": "captured", "captured_amount": captured, "claim_reason": reason.strip(),
+                        "claimed_at": payments.now().isoformat()})
+        pay["deposit"] = deposit
+        request.payment = pay
+        db_session.flush()
+        notifications.send_deposit_claimed_email(self._get_user(request.renter_id),
+                                                 self._get_box(request.box_id), request, captured, reason)
+        return request
+
+    def release_deposit(self, request_id: str) -> RentRequest:
+        """Runner (or a manual call): give the deposit back after the event."""
+        request = self._get_request(request_id)
+        pay = dict(request.payment or {})
+        deposit = dict(pay.get("deposit") or {})
+        if deposit.get("status") == "authorized":
+            payments.release_deposit(deposit.get("intent_id"))
+            deposit["status"] = "released"
+            deposit["released_at"] = payments.now().isoformat()
+            pay["deposit"] = deposit
+            request.payment = pay
+            db_session.flush()
+        return request
+
+    # -- internals ---------------------------------------------------------
+
+    @staticmethod
+    def _record_charge(pay: dict, kind: str, intent_id: str, amount: float) -> None:
+        charges = list(pay.get("charges", []))
+        charges.append({"kind": kind, "intent_id": intent_id, "amount": payments.money(amount),
+                        "at": payments.now().isoformat()})
+        pay["charges"] = charges
+        pay["paid_total"] = payments.money(sum(c["amount"] for c in charges))
+
+    def _settle(self, request: RentRequest) -> None:
+        """The price is fully paid: hold the deposit and mark paid."""
+        pay = dict(request.payment or {})
+        deposit = dict(pay.get("deposit") or {})
+        if deposit.get("status") == "pending":
+            held = payments.hold_deposit(pay.get("customer_id"), pay.get("payment_method_id"),
+                                         deposit.get("amount", 0.0), request.id)
+            deposit.update({"intent_id": held["intent_id"], "status": held["status"],
+                            "held_at": payments.now().isoformat()})
+            pay["deposit"] = deposit
+        pay["paid_at"] = payments.now().isoformat()
+        request.payment = pay
+        self._lock_booking(request, "paid")
+
+    def _lock_booking(self, request: RentRequest, status: str) -> None:
+        """The date is taken: record the booking on the box (which removes
+        the listing), reject every competing request, set the status. This
+        is the point competing requests lose, not accept_booking (see
+        there for why)."""
+        request.status = status
+        box = self._get_box(request.box_id)
+        box.set_request_status(request.id, status)
+        pay = dict(request.payment or {})
+        if not pay.get("locked"):
+            renter = self._get_user(request.renter_id)
+            box.record_booking(BookingRecord(
+                date=request.date,
+                price_rented=request.price,
+                price_owner_received=pay.get("owner_share", payments.money(request.price * (1 - payments.PLATFORM_FEE_RATE))),
+                renter_name=renter.name,
+                stadium_id=box.stadium_id,
+                location_in_stadium=box.location_in_stadium,
+                event_description=request.renter_snapshot.get("event_description", ""),
+            ))
+            others = db_session.scalars(
+                select(RentRequest).where(
+                    RentRequest.id != request.id,
+                    RentRequest.box_id == request.box_id,
+                    RentRequest.date == request.date,
+                    RentRequest.status.in_(["pending", "accepted"]),
+                ))
+            for other in others:
+                self.reject_booking(other.id, reason="El palco ya fue confirmado con otro arrendatario para esta fecha.")
+            pay["locked"] = True
+            request.payment = pay
+        db_session.flush()
+
+    def _unlock_booking(self, request: RentRequest, box: PrivateBox) -> None:
+        """A cancelled booking frees the date's booking record. The listing
+        itself is not restored: the owner decides whether to publish again."""
+        for record in list(box.booking_history):
+            if record.date == request.date and record.renter_name == self._get_user(request.renter_id).name:
+                box.booking_history.remove(record)
+                db_session.delete(record)
+                break
 
     def get_instructions(self, request_id: str) -> str:
         """Get instructions(): once approved & paid, send instructions on
@@ -411,64 +658,6 @@ class BookingEngine:
 
         renter = self._get_user(request.renter_id)
         notifications.send_request_rejected_email(renter, box, request)
-        return request
-
-    def process_payment(self, request_id: str, provider: str, token: str,
-                         amount: float, deposit: float,
-                         details: Optional[dict] = None) -> RentRequest:
-        """Record a completed payment: the rent is paid and the deposit
-        (20% of the price with Stripe) is held as an authorization until the
-        visit completes. `details` carries provider specifics (Stripe ids,
-        deposit hold status) and is merged into the stored payment.
-
-        This is the point the date is truly locked in, so it's also when
-        every other request for the same box/date — pending or a stale
-        'accepted' — gets auto-rejected (their renters notified), not at
-        accept_booking time (see there for why)."""
-        request = self._get_request(request_id)
-        if request.status != "accepted":
-            raise ValueError("Request must be accepted before payment can be submitted")
-        if amount < request.price:
-            raise ValueError("Payment is less than the listing price")
-        if deposit < 0:
-            raise ValueError("Deposit can't be negative")
-
-        request.payment = {
-            **(details or {}),
-            "provider": provider,
-            "token": token,
-            "amount": amount,
-            "deposit": deposit,
-            "status": "in_escrow",
-            "paid_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        }
-        request.status = "paid"
-
-        # Record on the box + release owner's share (platform could take a cut here).
-        box = self._get_box(request.box_id)
-        renter = self._get_user(request.renter_id)
-        owner_share = round(amount * 0.85, 2)  # example 15% platform fee
-        box.record_booking(BookingRecord(
-            date=request.date,
-            price_rented=amount,
-            price_owner_received=owner_share,
-            renter_name=renter.name,
-            stadium_id=box.stadium_id,
-            location_in_stadium=box.location_in_stadium,
-            event_description=request.renter_snapshot.get("event_description", ""),
-        ))
-
-        others = db_session.scalars(
-            select(RentRequest).where(
-                RentRequest.id != request.id,
-                RentRequest.box_id == request.box_id,
-                RentRequest.date == request.date,
-                RentRequest.status.in_(["pending", "accepted"]),
-            ))
-        for other in others:
-            self.reject_booking(other.id, reason="El palco ya fue confirmado con otro arrendatario para esta fecha.")
-
-        db_session.flush()
         return request
 
     def available_boxes(self, stadium_id: Optional[str] = None) -> list[dict]:

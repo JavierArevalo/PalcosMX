@@ -136,3 +136,96 @@ def send_auto_rejected_email(renter, box, rent_request) -> None:
         f"<strong>{rent_request.date}</strong>, así que la cancelamos automáticamente.</p>"
         f'<p><a href="{explore_url}">Explora otros palcos disponibles</a> para esa fecha.</p>',
     )
+
+
+# ---------------------------------------------------------------------------
+# Payment lifecycle (see payments.py for the rules these emails describe)
+# ---------------------------------------------------------------------------
+
+def _mxn(x) -> str:
+    return f"${float(x or 0):,.2f} MXN"
+
+
+def _day(iso: str | None) -> str:
+    return (iso or "")[:10]
+
+
+def send_reservation_paid_email(renter, box, rent_request) -> None:
+    """The reservation fee is paid and the date is held; the balance will
+    be charged automatically when the event is close."""
+    pay = rent_request.payment or {}
+    _send(
+        renter.email,
+        f"Reservación confirmada — {rent_request.date}",
+        f"<p>Hola {renter.name},</p>"
+        f"<p>Recibimos tu anticipo de <strong>{_mxn(pay.get('reservation_fee'))}</strong> y el palco "
+        f"({box.location_in_stadium or box.id}) queda reservado para el <strong>{rent_request.date}</strong>.</p>"
+        f"<p>El saldo de <strong>{_mxn(pay.get('balance'))}</strong> se cobrará automáticamente a la misma "
+        f"tarjeta el <strong>{_day(pay.get('balance_due_at'))}</strong>. Después de ese cobro retendremos "
+        f"un depósito en garantía de {_mxn((pay.get('deposit') or {}).get('amount'))} que se libera tras el evento.</p>"
+        f'<p>Puedes ver o cancelar la reserva en <a href="{APP_BASE_URL}/mis-reservas">Mis Reservas</a>.</p>',
+    )
+
+
+def send_balance_charged_email(renter, box, rent_request) -> None:
+    pay = rent_request.payment or {}
+    _send(
+        renter.email,
+        f"Saldo cobrado — tu palco está pagado — {rent_request.date}",
+        f"<p>Hola {renter.name},</p>"
+        f"<p>Cobramos el saldo de <strong>{_mxn(pay.get('balance'))}</strong> de tu reservación del "
+        f"<strong>{rent_request.date}</strong>. Tu palco está completamente pagado.</p>"
+        f'<p>Encuentra las instrucciones de acceso en <a href="{APP_BASE_URL}/mis-reservas">Mis Reservas</a>.</p>',
+    )
+
+
+def send_balance_failed_email(renter, box, rent_request) -> None:
+    pay = rent_request.payment or {}
+    _send(
+        renter.email,
+        f"Acción requerida: no pudimos cobrar el saldo — {rent_request.date}",
+        f"<p>Hola {renter.name},</p>"
+        f"<p>Intentamos cobrar el saldo de <strong>{_mxn(pay.get('balance'))}</strong> de tu reservación del "
+        f"<strong>{rent_request.date}</strong> y la tarjeta fue rechazada.</p>"
+        f'<p><a href="{APP_BASE_URL}/mis-reservas">Paga el saldo con otra tarjeta</a> antes del '
+        f"<strong>{_day(pay.get('balance_deadline'))}</strong>; de lo contrario la reserva se cancela y "
+        f"se retiene el anticipo.</p>",
+    )
+
+
+def send_booking_cancelled_email(renter, owner, box, rent_request, outcome: dict, cancelled_by: str) -> None:
+    """Both sides hear about a cancellation; the renter also learns the refund."""
+    when = rent_request.date
+    where = box.location_in_stadium or box.id
+    if cancelled_by == "owner":
+        renter_body = (f"<p>El propietario canceló tu reserva del palco ({where}) para el <strong>{when}</strong>.</p>"
+                       f"<p>Te reembolsamos <strong>{_mxn(outcome['refund'])}</strong>, el total de lo pagado. "
+                       f"Si había un depósito retenido, ya fue liberado.</p>")
+        owner_body = (f"<p>Cancelaste la reserva de {renter.name} para el <strong>{when}</strong>. "
+                      f"Se reembolsó todo lo pagado al arrendatario.</p>")
+    else:
+        why = "porque no se pudo cobrar el saldo a tiempo" if cancelled_by == "system" else ""
+        renter_body = (f"<p>Tu reserva del palco ({where}) para el <strong>{when}</strong> quedó cancelada {why}.</p>"
+                       f"<p>{outcome['text']} Reembolso: <strong>{_mxn(outcome['refund'])}</strong>; "
+                       f"retenido: {_mxn(outcome['kept'])}.</p>")
+        owner_body = (f"<p>La reserva de {renter.name} para el <strong>{when}</strong> fue cancelada {why}. "
+                      f"La fecha vuelve a estar libre; publícala de nuevo si quieres rentarla.</p>")
+    _send(renter.email, f"Reserva cancelada — {when}",
+          f"<p>Hola {renter.name},</p>{renter_body}"
+          f'<p><a href="{APP_BASE_URL}/explorar">Explora otros palcos</a>.</p>')
+    _send(owner.email, f"Reserva cancelada — {when}",
+          f"<p>Hola {owner.name},</p>{owner_body}"
+          f'<p><a href="{APP_BASE_URL}/mis-palcos">Ir a Mis Palcos</a>.</p>')
+
+
+def send_deposit_claimed_email(renter, box, rent_request, amount: float, reason: str) -> None:
+    _send(
+        renter.email,
+        f"Cargo al depósito en garantía — {rent_request.date}",
+        f"<p>Hola {renter.name},</p>"
+        f"<p>El propietario del palco ({box.location_in_stadium or box.id}) reclamó "
+        f"<strong>{_mxn(amount)}</strong> del depósito en garantía de tu visita del "
+        f"<strong>{rent_request.date}</strong>.</p>"
+        f"<p>Motivo: {reason}</p>"
+        f"<p>El resto del depósito, si lo hay, queda liberado. Responde a este correo si no estás de acuerdo.</p>",
+    )

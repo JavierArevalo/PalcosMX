@@ -15,6 +15,13 @@ Each pass, in order:
   3. Auto-reject any pending request whose reminder was sent 12+ hours
      ago with still no owner decision, and tell the renter so they can
      look at other boxes.
+  4. Charge the balance of reserved bookings whose balance_due_at has
+     passed (the event is now inside the reservation window), retrying
+     declined cards on every pass until the deadline.
+  5. Cancel reserved bookings still unpaid past balance_deadline (the
+     reservation fee is kept, per policy).
+  6. Release deposit holds a couple of days after the event unless the
+     owner claimed them.
 
 Run:
     uv run python runner.py
@@ -25,6 +32,7 @@ from db import db_session, init_db
 from models import RentRequest
 from booking_engine import BookingEngine
 import notifications
+import payments
 
 AUTO_REJECT_GRACE = datetime.timedelta(hours=12)
 AUTO_REJECT_REASON = "No response from the owner within the required window."
@@ -86,15 +94,70 @@ def auto_reject_stale() -> int:
     return len(stale)
 
 
+def _reserved() -> list[RentRequest]:
+    return db_session.query(RentRequest).filter(RentRequest.status == "reserved").all()
+
+
+def collect_balances() -> int:
+    """Balance due: charge the saved card (payments.collect_balance)."""
+    now = _now_iso()
+    due = [r for r in _reserved()
+           if (r.payment or {}).get("balance_status") in ("scheduled", "action_required")
+           and (r.payment or {}).get("balance_due_at") and r.payment["balance_due_at"] <= now]
+    for r in due:
+        try:
+            engine.collect_balance(r.id)
+        except payments.PaymentError as e:
+            print(f"[palcos-runner] balance for {r.id} not collected: {e}")
+    if due:
+        db_session.commit()
+    return len(due)
+
+
+def cancel_unpaid_balances() -> int:
+    """Past the deadline with the balance still unpaid: the booking is
+    cancelled and the reservation fee kept."""
+    now = _now_iso()
+    overdue = [r for r in _reserved()
+               if (r.payment or {}).get("balance_status") == "action_required"
+               and (r.payment or {}).get("balance_deadline") and r.payment["balance_deadline"] <= now]
+    for r in overdue:
+        engine.cancel_booking(r.id, "system", "No se pudo cobrar el saldo antes de la fecha límite.")
+    if overdue:
+        db_session.commit()
+    return len(overdue)
+
+
+def release_deposits() -> int:
+    """Unclaimed deposit holds are released DEPOSIT_RELEASE_DAYS after the event."""
+    cutoff = (datetime.datetime.now(datetime.timezone.utc)
+              - datetime.timedelta(days=payments.DEPOSIT_RELEASE_DAYS))
+    done = db_session.query(RentRequest).filter(RentRequest.status.in_(["paid", "completed"])).all()
+    to_release = [r for r in done
+                  if ((r.payment or {}).get("deposit") or {}).get("status") == "authorized"
+                  and payments.event_start(r.date) <= cutoff]
+    for r in to_release:
+        try:
+            engine.release_deposit(r.id)
+        except payments.PaymentError as e:
+            print(f"[palcos-runner] deposit for {r.id} not released: {e}")
+    if to_release:
+        db_session.commit()
+    return len(to_release)
+
+
 def run_once() -> dict:
-    notified = notify_new_requests()
-    reminded = send_reminders()
-    auto_rejected = auto_reject_stale()
-    return {"notified": notified, "reminded": reminded, "auto_rejected": auto_rejected}
+    return {
+        "notified": notify_new_requests(),
+        "reminded": send_reminders(),
+        "auto_rejected": auto_reject_stale(),
+        "balances_charged": collect_balances(),
+        "balances_cancelled": cancel_unpaid_balances(),
+        "deposits_released": release_deposits(),
+    }
 
 
 if __name__ == "__main__":
     init_db()
     result = run_once()
-    print(f"[palcos-runner] notified={result['notified']} "
-          f"reminded={result['reminded']} auto_rejected={result['auto_rejected']}")
+    print("[palcos-runner] " + " ".join(f"{k}={v}" for k, v in result.items()))

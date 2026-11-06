@@ -226,6 +226,10 @@ def request_to_json(r):
         "expected_guests": r.expected_guests, "max_guests": r.max_guests,
         "needs_catering": r.needs_catering, "payment": r.payment,
         "instructions": r.instructions, "survey": r.survey,
+        # What paying now would charge (accepted requests only) and what
+        # cancelling now would refund — so the UI can say so before acting.
+        "payment_plan": engine.payment_plan(r) if r.status == "accepted" else None,
+        "cancellation": engine.cancellation_preview(r),
     }
 
 
@@ -510,6 +514,45 @@ def api_checkout_confirm(request_id):
     d = request.json or {}
     try:
         return jsonify(request_to_json(engine.confirm_checkout(r.id, d["session_id"])))
+    except (KeyError, ValueError) as e:
+        return err(e)
+
+
+@app.post("/api/requests/<request_id>/cancel")
+@login_required
+@confirmed_required
+def api_cancel(request_id):
+    """Cancel a booking. The renter or the suite's owner may do it; who it
+    is decides the refund (see payments.refund_for)."""
+    try:
+        r = engine._get_request(request_id)
+    except ValueError as e:
+        return err(e, 404)
+    me = current_user().id
+    if r.renter_id == me:
+        by = "renter"
+    elif engine._get_box(r.box_id).owner_id == me:
+        by = "owner"
+    else:
+        return jsonify({"error": "That request isn't yours"}), 403
+    d = request.get_json(silent=True) or {}
+    try:
+        return jsonify(request_to_json(engine.cancel_booking(r.id, by, d.get("reason", ""))))
+    except ValueError as e:
+        return err(e)
+
+
+@app.post("/api/requests/<request_id>/deposit/claim")
+@owner_required
+@confirmed_required
+def api_claim_deposit(request_id):
+    """Owner keeps part of the deposit for damages (after the event)."""
+    r, error = _owned_request_or_error(request_id)
+    if error:
+        return error
+    d = request.json or {}
+    try:
+        return jsonify(request_to_json(engine.claim_deposit(r.id, float(d["amount"]), d.get("reason", ""))))
     except (KeyError, ValueError) as e:
         return err(e)
 
