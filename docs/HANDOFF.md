@@ -68,7 +68,7 @@ npm run dev
 
 **Demo accounts** (pre-confirmed owners, seeded on first run):
 `sofia@example.com` / `ricardo@example.com` / `mariana@example.com`,
-password `pw`. Renter accounts: sign up in the UI — the email confirmation
+password from `PALCOS_SEED_PASSWORD` (random if unset). Renter accounts: sign up in the UI — the email confirmation
 is simulated and the 6-digit code is shown on screen (and in the server
 log).
 

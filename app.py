@@ -13,6 +13,7 @@ Frontend dev mode: `cd frontend && npm run dev` and open http://localhost:3000
 """
 
 import os
+import secrets
 from datetime import timedelta
 
 from flask import Flask, request, jsonify, send_from_directory
@@ -66,6 +67,11 @@ def shutdown_session(exception=None):
 # ---------------------------------------------------------------------------
 
 def seed():
+    # Never a fixed password: the repo history has been public, so a known
+    # default would let anyone sign in to the demo accounts. Set
+    # PALCOS_SEED_PASSWORD to choose one; otherwise these logins are unusable.
+    seed_password = os.environ.get("PALCOS_SEED_PASSWORD") or secrets.token_urlsafe(24)
+
     if db_session.query(Stadium).count() > 0:
         return
 
@@ -73,9 +79,9 @@ def seed():
     monterrey = engine.create_stadium("Estadio de Monterrey", "Monterrey", 25.6693, -100.2442)
     jalisco = engine.create_stadium("Estadio Jalisco", "Guadalajara", 20.7014, -103.3396)
 
-    owner_azteca = engine.create_owner_account("Sofía Torres", "sofia@example.com", "pw", "Mexico City")
-    owner_monterrey = engine.create_owner_account("Ricardo Elizondo", "ricardo@example.com", "pw", "Monterrey")
-    owner_jalisco = engine.create_owner_account("Mariana Ochoa", "mariana@example.com", "pw", "Guadalajara")
+    owner_azteca = engine.create_owner_account("Sofía Torres", "sofia@example.com", seed_password, "Mexico City")
+    owner_monterrey = engine.create_owner_account("Ricardo Elizondo", "ricardo@example.com", seed_password, "Monterrey")
+    owner_jalisco = engine.create_owner_account("Mariana Ochoa", "mariana@example.com", seed_password, "Guadalajara")
     for o in (owner_azteca, owner_monterrey, owner_jalisco):
         o.confirm_account()
 
@@ -130,7 +136,7 @@ def seed():
     # A few completed stays with post-visit surveys so listings show real
     # ratings on a fresh database (the ratings on cards aggregate these).
     reviewer = engine.create_renter_account(
-        "Diego Aficionado", "diego@example.com", "pw",
+        "Diego Aficionado", "diego@example.com", seed_password,
         "Ciudad de México", {"instagram": "@diegoaficionado"})
     reviewer.confirm_account()
     reviewer.is_seed_data = True
