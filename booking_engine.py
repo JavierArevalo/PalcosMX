@@ -27,7 +27,7 @@ from sqlalchemy import select
 import notifications
 from db import db_session
 from models import (
-    new_id, PrivateBox, Stadium, Owner, Renter, User, Listing, BookingRecord,
+    new_id, PrivateBox, Stadium, User, OwnerProfile, Listing, BookingRecord,
     BoxRequest, RentRequest,
 )
 
@@ -46,6 +46,18 @@ CITY_COORDS: dict[str, tuple[float, float]] = {
     "león": (21.1250, -101.6860),
     "leon": (21.1250, -101.6860),
 }
+
+
+UNVERIFIED_OWNER_MESSAGE = "Tu perfil está en revisión. Podrás publicar cuando lo aprobemos."
+REJECTED_OWNER_MESSAGE = "Tu perfil de propietario fue rechazado. No puedes registrar ni publicar palcos."
+SOCIAL_MEDIA_REQUIRED_MESSAGE = ("Vincula al menos una red social antes de solicitar un palco. "
+                                 "Los propietarios la usan para conocer a quién le rentan.")
+
+
+class MissingSocialMedia(ValueError):
+    """The account must link a social account before it can request a suite.
+    A ValueError subclass so existing error handling still turns it into a
+    400; the API adds a flag so the frontend can offer to add one inline."""
 
 
 RESPONSE_WINDOW = datetime.timedelta(days=3)
@@ -75,34 +87,69 @@ class BookingEngine:
     rent requests, backed by the SQLAlchemy session."""
 
     # =======================================================================
-    # Owner actions
+    # Accounts (one kind of account for everyone)
     # =======================================================================
 
-    def create_owner_account(self, name: str, email: str, password: str,
-                              location: str = "", social_media: Optional[dict] = None) -> Owner:
-        owner = Owner(name, email, password, location, social_media)
-        db_session.add(owner)
+    def create_account(self, name: str, email: str, password: str,
+                       location: str = "", social_media: Optional[dict] = None) -> User:
+        user = User(name, email, password, location, social_media)
+        db_session.add(user)
         db_session.flush()
-        return owner
+        return user
+
+    # =======================================================================
+    # Owner capability / actions
+    # =======================================================================
+
+    def ensure_owner_profile(self, user_id: str) -> OwnerProfile:
+        """Start owner onboarding for an account, or return the profile it
+        already has. Safe to call repeatedly."""
+        user = self._get_user(user_id)
+        if user.owner_profile is None:
+            user.owner_profile = OwnerProfile(status="draft")
+            db_session.flush()
+        return user.owner_profile
+
+    def set_owner_status(self, user_id: str, status: str, notes: Optional[str] = None) -> OwnerProfile:
+        """Manual review outcome (see scripts/approve_owner.py)."""
+        profile = self.ensure_owner_profile(user_id)
+        profile.set_status(status, notes)
+        db_session.flush()
+        return profile
 
     def create_private_box(self, owner_id: str, stadium_id: str, capacity: int,
                             location_in_stadium: str = "", description: str = "") -> PrivateBox:
         """Called once an owner provides box details; creates the instance,
-        linked to the owner and to a stadium via its foreign keys."""
-        self._get_owner(owner_id)
+        linked to the owner and to a stadium via its foreign keys. Any
+        account with an owner profile that isn't rejected may create a
+        suite; creating the first one moves a draft profile to pending
+        (awaiting review) — publishing still needs a verified profile."""
+        owner = self._get_user(owner_id)
+        profile = owner.owner_profile
+        if profile is None:
+            raise ValueError("Primero activa tu perfil de propietario para registrar un palco.")
+        if not profile.can_create_boxes:
+            raise ValueError(REJECTED_OWNER_MESSAGE)
         if db_session.get(Stadium, stadium_id) is None:
             raise ValueError("Unknown stadium")
 
         box = PrivateBox(owner_id, stadium_id, capacity, location_in_stadium, description)
         db_session.add(box)
+        if profile.status == "draft":
+            profile.set_status("pending")
         db_session.flush()
         return box
 
     def add_listing(self, box_id: str, date: str, price: float,
                      capacity: Optional[int] = None, description: str = "") -> Listing:
         """Add Listing(): owner posts a date for which they want to rent
-        their private box."""
+        their private box. Only verified owners can publish."""
         box = self._get_box(box_id)
+        owner_profile = self._get_user(box.owner_id).owner_profile
+        if owner_profile is not None and not owner_profile.can_create_boxes:
+            raise ValueError(REJECTED_OWNER_MESSAGE)
+        if owner_profile is None or not owner_profile.is_verified:
+            raise ValueError(UNVERIFIED_OWNER_MESSAGE)
         listing = box.add_listing(date, price, capacity, description)
         db_session.flush()
         return listing
@@ -117,18 +164,11 @@ class BookingEngine:
         return removed
 
     # =======================================================================
-    # Renter actions
+    # Renting (any account)
     # =======================================================================
 
-    def create_renter_account(self, name: str, email: str, password: str,
-                               location: str = "", social_media: Optional[dict] = None) -> Renter:
-        renter = Renter(name, email, password, location, social_media)
-        db_session.add(renter)
-        db_session.flush()
-        return renter
-
-    def save_preferences(self, renter_id: str, **prefs) -> Renter:
-        renter = self._get_renter(renter_id)
+    def save_preferences(self, renter_id: str, **prefs) -> User:
+        renter = self._get_user(renter_id)
         renter.save_preferences(**prefs)
         db_session.flush()
         return renter
@@ -137,17 +177,23 @@ class BookingEngine:
                              message: str = "", event_type: str = "", company: str = "",
                              expected_guests: Optional[int] = None, max_guests: Optional[int] = None,
                              needs_catering: Optional[bool] = None) -> RentRequest:
-        """Renter (or an owner acting as one — owners can rent any box but
-        their own) selects a box+date to rent. Builds a request object with
+        """Any account (owners included — they can rent any box but their
+        own) selects a box+date to rent. Builds a request object with the
         renter's info and event details, and sends it to the booking engine
         (process_rent_request). Also records a BoxRequest directly on the
         box so the owner can see, for that specific date, who requested it
         and with what history — several renters can request the same date,
-        so the box keeps all of them until one is accepted."""
-        renter = self._get_renter(renter_id)
+        so the box keeps all of them until one is accepted.
+
+        Owners vet renters through their social accounts, so the account
+        must have linked at least one before its first request (this used
+        to be a signup requirement; it moved here so signup stays simple)."""
+        renter = self._get_user(renter_id)
         box = self._get_box(box_id)
         if box.owner_id == renter_id:
             raise ValueError("Este palco es tuyo — solo puedes rentar palcos de otros propietarios.")
+        if not renter.has_social_media:
+            raise MissingSocialMedia(SOCIAL_MEDIA_REQUIRED_MESSAGE)
         listing = box.find_listing(date)
         if listing is None:
             raise ValueError("No listing available for that date")
@@ -199,9 +245,7 @@ class BookingEngine:
     def _renter_history_summary(self, renter: User) -> list[dict]:
         """Summarized past requests for a renter (their own booking record,
         not the box's) — embedded onto each BoxRequest so an owner can
-        gauge a renter's track record without a separate lookup. Queried
-        directly by renter_id rather than via Renter.rent_requests, since
-        the requester may be an Owner-typed account."""
+        gauge a renter's track record without a separate lookup."""
         past_requests = db_session.scalars(
             select(RentRequest).where(RentRequest.renter_id == renter.id))
         return [{
@@ -286,7 +330,7 @@ class BookingEngine:
         request.status = "accepted"
         box.set_request_status(request_id, "accepted")
 
-        renter = self._get_renter(request.renter_id)
+        renter = self._get_user(request.renter_id)
         notifications.send_request_accepted_email(renter, box, request)
 
         stale_accepted = db_session.scalars(
@@ -312,7 +356,7 @@ class BookingEngine:
         box.set_request_status(request_id, "rejected", reason)
         db_session.flush()
 
-        renter = self._get_renter(request.renter_id)
+        renter = self._get_user(request.renter_id)
         notifications.send_request_rejected_email(renter, box, request)
         return request
 
@@ -344,7 +388,7 @@ class BookingEngine:
 
         # Record on the box + release owner's share (platform could take a cut here).
         box = self._get_box(request.box_id)
-        renter = self._get_renter(request.renter_id)
+        renter = self._get_user(request.renter_id)
         owner_share = round(amount * 0.85, 2)  # example 15% platform fee
         box.record_booking(BookingRecord(
             date=request.date,
@@ -389,7 +433,7 @@ class BookingEngine:
         price range that best align with preferred stadiums/teams/location.
         Uses a simple weighted-distance score (stand-in for a k-means-style
         multi-metric match: price proximity, location proximity, team match)."""
-        renter = self._get_renter(renter_id)
+        renter = self._get_user(renter_id)
         prefs = renter.preferences or {}
         candidates = self.available_boxes()
 
@@ -427,7 +471,7 @@ class BookingEngine:
         from the renter's city to the stadium, then by price within the same
         distance. Falls back to a city-name match when the renter's city
         isn't in the lookup table or the stadium has no coordinates."""
-        renter = self._get_renter(renter_id)
+        renter = self._get_user(renter_id)
         candidates = self.available_boxes()
         renter_coords = CITY_COORDS.get((renter.location or "").strip().lower())
 
@@ -520,25 +564,14 @@ class BookingEngine:
     def get_stadium(self, stadium_id: str) -> Optional[Stadium]:
         return db_session.get(Stadium, stadium_id)
 
-    def get_user_by_email(self, email: str) -> Optional["Owner | Renter"]:
-        from models import User
+    def get_user_by_email(self, email: str) -> Optional[User]:
         return db_session.scalar(select(User).where(User.email == email))
 
-    def _get_owner(self, owner_id: str) -> Owner:
-        owner = db_session.get(Owner, owner_id)
-        if owner is None:
-            raise ValueError("Unknown owner")
-        return owner
-
-    def _get_renter(self, renter_id: str) -> User:
-        """Looks up by base User, not the Renter subclass: an Owner account
-        can also submit rent requests (see create_rent_request), and a
-        Renter-typed query would filter it out via the polymorphic
-        discriminator."""
-        renter = db_session.get(User, renter_id)
-        if renter is None:
-            raise ValueError("Unknown renter")
-        return renter
+    def _get_user(self, user_id: str) -> User:
+        user = db_session.get(User, user_id)
+        if user is None:
+            raise ValueError("Unknown user")
+        return user
 
     def _get_box(self, box_id: str) -> PrivateBox:
         box = db_session.get(PrivateBox, box_id)

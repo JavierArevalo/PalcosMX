@@ -3,13 +3,15 @@
  * company, guest counts, catering) plus an optional note, and submits
  * POST /api/requests for a specific listing (box + date).
  */
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { navigate } from "wouter/use-browser-location";
-import { post, type FeedEntry, type RentRequest } from "@/lib/api";
+import { post, ApiError, type FeedEntry, type RentRequest } from "@/lib/api";
+import SocialMediaForm from "@/components/auth/SocialMediaForm";
 import { formatMXN, formatDate } from "@/lib/format";
 import {
   Dialog,
@@ -58,9 +60,14 @@ export default function RequestDialog({
   const queryClient = useQueryClient();
   const form = useForm<RequestValues>({ resolver: zodResolver(requestSchema) });
   const err = form.formState.errors;
+  // Set when the API refused the request because the account has no social
+  // account yet: the dialog swaps to a link-your-social step, then retries
+  // the same request once it's saved.
+  const [pendingValues, setPendingValues] = useState<RequestValues | null>(null);
 
   const handleClose = () => {
     form.reset({ event_type: "", company: "", expected_guests: "", max_guests: "", message: "", needs_catering: undefined });
+    setPendingValues(null);
     onClose();
   };
 
@@ -84,9 +91,14 @@ export default function RequestDialog({
         action: { label: "Ver", onClick: () => navigate("/mis-reservas") },
       });
     } catch (e) {
+      if (e instanceof ApiError && e.needsSocialMedia) {
+        // Keep the dialog open and let the user link an account, then retry.
+        setPendingValues(values);
+        return;
+      }
       handleClose();
       // Confirmation-gated 403s already get the central toast.
-      if (!(e instanceof Error && "needsConfirmation" in e && (e as { needsConfirmation: boolean }).needsConfirmation)) {
+      if (!(e instanceof ApiError && e.needsConfirmation)) {
         toast.error(e instanceof Error ? e.message : "No se pudo enviar la solicitud");
       }
     }
@@ -112,6 +124,17 @@ export default function RequestDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {pendingValues ? (
+          <SocialMediaForm
+            submitLabel="Guardar y enviar solicitud"
+            onCancel={() => setPendingValues(null)}
+            onLinked={() => {
+              const values = pendingValues;
+              setPendingValues(null);
+              void onSubmit(values);
+            }}
+          />
+        ) : (
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
           <div className="space-y-1.5">
             <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>
@@ -185,6 +208,7 @@ export default function RequestDialog({
             </Button>
           </DialogFooter>
         </form>
+        )}
       </DialogContent>
     </Dialog>
   );

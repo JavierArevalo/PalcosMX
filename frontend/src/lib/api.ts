@@ -8,11 +8,29 @@ import { navigate } from "wouter/use-browser-location";
 export class ApiError extends Error {
   status: number;
   needsConfirmation: boolean;
+  /** The account must link a social account before requesting a suite. */
+  needsSocialMedia: boolean;
+  /** The action needs an owner profile the account doesn't have yet. */
+  needsOwnerProfile: boolean;
+  /** Set when an owner action was refused because of the profile status. */
+  ownerStatus: OwnerStatus | null;
 
-  constructor(message: string, status: number, needsConfirmation = false) {
+  constructor(
+    message: string,
+    status: number,
+    flags: {
+      needsConfirmation?: boolean;
+      needsSocialMedia?: boolean;
+      needsOwnerProfile?: boolean;
+      ownerStatus?: OwnerStatus | null;
+    } = {},
+  ) {
     super(message);
     this.status = status;
-    this.needsConfirmation = needsConfirmation;
+    this.needsConfirmation = flags.needsConfirmation ?? false;
+    this.needsSocialMedia = flags.needsSocialMedia ?? false;
+    this.needsOwnerProfile = flags.needsOwnerProfile ?? false;
+    this.ownerStatus = flags.ownerStatus ?? null;
   }
 }
 
@@ -24,9 +42,13 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const needsConfirmation = Boolean(
-      (data as { needs_confirmation?: boolean }).needs_confirmation,
-    );
+    const flags = data as {
+      needs_confirmation?: boolean;
+      needs_social_media?: boolean;
+      needs_owner_profile?: boolean;
+      owner_status?: OwnerStatus;
+    };
+    const needsConfirmation = Boolean(flags.needs_confirmation);
     if (needsConfirmation) {
       // Central handling: any gated action prompts the user to confirm.
       toast.error("Confirma tu cuenta para continuar", {
@@ -37,7 +59,12 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     throw new ApiError(
       (data as { error?: string }).error ?? "Error de conexión con el servidor",
       res.status,
-      needsConfirmation,
+      {
+        needsConfirmation,
+        needsSocialMedia: Boolean(flags.needs_social_media),
+        needsOwnerProfile: Boolean(flags.needs_owner_profile),
+        ownerStatus: flags.owner_status ?? null,
+      },
     );
   }
   return data as T;
@@ -55,15 +82,25 @@ export const del = <T>(path: string) => api<T>(path, { method: "DELETE" });
 // API types (mirroring app.py's entry_to_json / request_to_json / auth._me_json)
 // ---------------------------------------------------------------------------
 
+/** Owner onboarding/review state. See models.OwnerProfile for the meanings. */
+export type OwnerStatus = "draft" | "pending" | "verified" | "rejected";
+
+export const SOCIAL_PLATFORMS = ["instagram", "linkedin", "x"] as const;
+export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
+
+/**
+ * One kind of account for everyone: anyone can rent. `owner` is null until
+ * the user starts owner onboarding (POST /api/auth/owner-profile).
+ */
 export interface Me {
   id: string;
-  role: "owner" | "renter";
   name: string;
   email: string;
   location: string;
   social_media: Record<string, string>;
   confirmed: boolean;
-  preferences?: Preferences;
+  preferences: Preferences | null;
+  owner: { status: OwnerStatus } | null;
   demo_confirmation_code?: string;
 }
 

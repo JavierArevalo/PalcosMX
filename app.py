@@ -19,9 +19,10 @@ from datetime import timedelta
 from flask import Flask, request, jsonify, send_from_directory
 from db import db_session, init_db
 from models import Stadium, RentRequest
-from booking_engine import BookingEngine
+from booking_engine import BookingEngine, MissingSocialMedia
 import auth
-from auth import current_user, login_required, role_required, confirmed_required
+from auth import (current_user, login_required, confirmed_required,
+                  owner_required, verified_owner_required)
 
 FRONTEND_DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "frontend", "dist")
 
@@ -79,11 +80,14 @@ def seed():
     monterrey = engine.create_stadium("Estadio de Monterrey", "Monterrey", 25.6693, -100.2442)
     jalisco = engine.create_stadium("Estadio Jalisco", "Guadalajara", 20.7014, -103.3396)
 
-    owner_azteca = engine.create_owner_account("Sofía Torres", "sofia@example.com", seed_password, "Mexico City")
-    owner_monterrey = engine.create_owner_account("Ricardo Elizondo", "ricardo@example.com", seed_password, "Monterrey")
-    owner_jalisco = engine.create_owner_account("Mariana Ochoa", "mariana@example.com", seed_password, "Guadalajara")
+    # Demo owners: regular accounts with an already-verified owner profile,
+    # so they can publish right away on a fresh database.
+    owner_azteca = engine.create_account("Sofía Torres", "sofia@example.com", seed_password, "Mexico City")
+    owner_monterrey = engine.create_account("Ricardo Elizondo", "ricardo@example.com", seed_password, "Monterrey")
+    owner_jalisco = engine.create_account("Mariana Ochoa", "mariana@example.com", seed_password, "Guadalajara")
     for o in (owner_azteca, owner_monterrey, owner_jalisco):
         o.confirm_account()
+        engine.set_owner_status(o.id, "verified", "Cuenta de demostración.")
 
     # Tag every seed-created stadium/owner as demo data so it's easy to
     # tell apart from (and later wipe independently of) real onboarded data.
@@ -135,7 +139,7 @@ def seed():
 
     # A few completed stays with post-visit surveys so listings show real
     # ratings on a fresh database (the ratings on cards aggregate these).
-    reviewer = engine.create_renter_account(
+    reviewer = engine.create_account(
         "Diego Aficionado", "diego@example.com", seed_password,
         "Ciudad de México", {"instagram": "@diegoaficionado"})
     reviewer.confirm_account()
@@ -248,7 +252,7 @@ def api_create_stadium():
 
 
 # ---------------------------------------------------------------------------
-# Owner boxes (identity from session — account creation lives in /api/auth)
+# Owner suites (identity from session; owner capability = OwnerProfile, see auth.owner_required)
 # ---------------------------------------------------------------------------
 
 def _owned_box_or_error(box_id):
@@ -264,7 +268,7 @@ def _owned_box_or_error(box_id):
 
 
 @app.post("/api/my/boxes")
-@role_required("owner")
+@owner_required
 @confirmed_required
 def api_create_box():
     d = request.json or {}
@@ -277,13 +281,13 @@ def api_create_box():
 
 
 @app.get("/api/my/boxes")
-@role_required("owner")
+@owner_required
 def api_my_boxes():
     return jsonify([box.to_dict() for box in current_user().boxes])
 
 
 @app.post("/api/boxes/<box_id>/listings")
-@role_required("owner")
+@verified_owner_required
 @confirmed_required
 def api_add_listing(box_id):
     box, error = _owned_box_or_error(box_id)
@@ -299,7 +303,7 @@ def api_add_listing(box_id):
 
 
 @app.get("/api/boxes/<box_id>/requests")
-@role_required("owner")
+@owner_required
 def api_box_requests(box_id):
     """Detailed requests for a box (optionally filtered to one date),
     including who requested, their message, and their booking history —
@@ -313,7 +317,7 @@ def api_box_requests(box_id):
 
 
 @app.delete("/api/boxes/<box_id>/listings/<date>")
-@role_required("owner")
+@owner_required
 @confirmed_required
 def api_remove_listing(box_id, date):
     box, error = _owned_box_or_error(box_id)
@@ -324,14 +328,14 @@ def api_remove_listing(box_id, date):
 
 
 # ---------------------------------------------------------------------------
-# My requests / preferences (role-aware, identity from session)
+# My requests / preferences (any account, identity from session)
 # ---------------------------------------------------------------------------
 
 @app.get("/api/my/requests")
 @login_required
 def api_my_requests():
     """Requests the current user submitted AS A RENTER — regardless of
-    their account role, since owners can also rent (see create_rent_request).
+    whether they also own suites (see create_rent_request).
     Requests AGAINST an owner's own boxes live at /api/boxes/<id>/requests
     and /solicitudes instead."""
     reqs = engine.list_requests_for_renter(current_user().id)
@@ -339,7 +343,7 @@ def api_my_requests():
 
 
 @app.put("/api/my/preferences")
-@role_required("renter")
+@login_required
 def api_save_preferences():
     """Screen 3: renter preferences. Accepts price_min/price_max (numbers),
     capacity_bucket, preferred_stadiums (stadium-id list), preferred_teams
@@ -380,13 +384,13 @@ def api_feed_available():
 
 
 @app.get("/api/feed/suggest")
-@role_required("renter")
+@login_required
 def api_feed_suggest():
     return feed_json(engine.suggest_stadium(current_user().id))
 
 
 @app.get("/api/feed/by-location")
-@role_required("renter")
+@login_required
 def api_feed_by_location():
     return feed_json(engine.filter_by_location(current_user().id))
 
@@ -449,12 +453,15 @@ def api_create_request():
             needs_catering=bool(d["needs_catering"]),
         )
         return jsonify(request_to_json(r)), 201
+    except MissingSocialMedia as e:
+        # Flag so the frontend can offer to link an account and retry.
+        return jsonify({"error": str(e), "needs_social_media": True}), 400
     except (KeyError, ValueError) as e:
         return err(e)
 
 
 @app.post("/api/requests/<request_id>/accept")
-@role_required("owner")
+@owner_required
 @confirmed_required
 def api_accept(request_id):
     r, error = _owned_request_or_error(request_id)
@@ -464,7 +471,7 @@ def api_accept(request_id):
 
 
 @app.post("/api/requests/<request_id>/reject")
-@role_required("owner")
+@owner_required
 @confirmed_required
 def api_reject(request_id):
     r, error = _owned_request_or_error(request_id)

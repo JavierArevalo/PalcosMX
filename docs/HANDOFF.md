@@ -2,8 +2,8 @@
 
 > Audience: a developer (or AI coding assistant) picking this project up cold.
 > Everything you need to run it, understand it, and continue the work is here.
-> Last updated: 2026-07-17 (post PR #10 — owner onboarding, the anchor-nav
-> fix, and Alembic migrations all merged to `main`).
+> Last updated: 2026-11-06 (single account model on
+> `feature/single-account`; see §1 and `docs/adr/0001-single-account-model.md`).
 
 ---
 
@@ -13,6 +13,15 @@
 their stadium suites for specific event dates and **renters** request, pay
 for (simulated), and attend them. Built from the spec in
 `docs/Palcos Technical Roadmap.pdf`.
+
+**One kind of account.** Since the single account model (`docs/adr/0001`),
+there are no owner/renter account types: every account can rent, and
+owning suites is a capability added through an `OwnerProfile` with a
+status (`draft` → `pending` → `verified` | `rejected`). Only `verified`
+owners publish listings; approval is manual
+(`uv run python scripts/approve_owner.py <email>`). The legacy `role`
+column is still written (`renter`) but never read — dropping it is a
+follow-up. Vocabulary lives in `GLOSSARY.md`.
 
 Core loop: owner publishes a listing (box + date + price) → renter sends a
 request with a note → owner accepts (competing requests for that date are
@@ -68,7 +77,7 @@ npm run dev
 
 **Demo accounts** (pre-confirmed owners, seeded on first run):
 `sofia@example.com` / `ricardo@example.com` / `mariana@example.com`,
-password from `PALCOS_SEED_PASSWORD` (random if unset). Renter accounts: sign up in the UI — the email confirmation
+password from `PALCOS_SEED_PASSWORD` (random if unset). Other accounts: sign up in the UI — the email confirmation
 is simulated and the 6-digit code is shown on screen (and in the server
 log).
 
@@ -109,8 +118,13 @@ survive killing the parent and keeps `palcos.db` locked — kill all
   onboarding · `/mis-reservas` renter dashboard · `/bienvenida` owner
   onboarding wizard (registrar palco → disponibilidad → choice hub;
   `components/owner/Onboarding*Step.tsx`) · `/mis-palcos` owner
-  dashboard. Role guards via `components/auth/RequireAuth.tsx`. After OTP
-  confirmation, owners land on `/bienvenida`, renters on `/preferencias`.
+  dashboard · `/publicar` starts owner onboarding (`pages/BecomeOwner.tsx`:
+  POST owner-profile, then `/bienvenida`; guests get `/acceso?next=/publicar`
+  and the intent survives signup + OTP). Guards via
+  `components/auth/RequireAuth.tsx` (`owner` prop = needs an owner profile).
+  After OTP confirmation, `next` wins; otherwise owners-in-progress land on
+  `/bienvenida`, everyone else on `/preferencias`. The navbar's "Modo
+  propietario" / "Modo renta" is derived from the current route.
 - `components/HashLink.tsx` — `HashLink` + root-mounted `ScrollToHash`
   make `/#section` links scroll correctly from any page (plain wouter
   links can't); used by the navbar, footer, and owner CTA.
@@ -118,7 +132,10 @@ survive killing the parent and keeps `palcos.db` locked — kill all
   Query; exposes login/signup/confirm/resend/logout; holds the demo
   confirmation code.
 - `lib/api.ts` — fetch wrapper + all API types. 403s with
-  `needs_confirmation` trigger a central toast with a "Confirmar" action.
+  `needs_confirmation` trigger a central toast with a "Confirmar" action;
+  `needs_social_media`, `needs_owner_profile` and `owner_status` are
+  exposed on `ApiError` (the request dialog uses the first to offer
+  `components/auth/SocialMediaForm.tsx` inline).
 - `components/listings/` — shared `ListingCard` (used by landing +
   explore; shows the rating badge), filters, request dialog, and
   `StadiumMap` (Leaflet + Carto dark tiles; Lista/Mapa toggle lives in
@@ -134,7 +151,10 @@ survive killing the parent and keeps `palcos.db` locked — kill all
 ### API quick reference
 
 Auth: `POST /api/auth/signup|confirm|resend-code|login|logout`,
-`GET /api/auth/me`. Feeds: `GET /api/feed/available|best-deals|suggest|
+`GET /api/auth/me`, `POST /api/auth/owner-profile` (start owner
+onboarding, idempotent), `PUT /api/auth/social-media`. `/me`, login and
+signup return `owner` (`null` or `{"status": ...}`) and always
+`preferences`; `role` is gone. Feeds: `GET /api/feed/available|best-deals|suggest|
 by-location|by-stadium/<id>?sort_by=price|capacity`. Owner:
 `GET|POST /api/my/boxes`, `POST /api/boxes/<id>/listings`,
 `DELETE /api/boxes/<id>/listings/<date>`. Lifecycle:
@@ -143,7 +163,9 @@ by-location|by-stadium/<id>?sort_by=price|capacity`. Owner:
 `GET /api/my/requests`, `PUT /api/my/preferences`. Feed entries include
 `rating` (avg of survey `box_experience`, or null) and `review_count`.
 Errors are `{"error": "..."}`; confirmation-gated 403s add
-`"needs_confirmation": true`.
+`"needs_confirmation": true`, a rent request without a linked social
+account adds `"needs_social_media": true`, and owner-gated 403s add
+`"needs_owner_profile": true` or `"owner_status"`.
 
 ## 5. Project conventions (please keep)
 
@@ -163,16 +185,20 @@ Errors are `{"error": "..."}`; confirmation-gated 403s add
 ## 6. How to verify changes (manual E2E script)
 
 With a fresh DB: (1) guest sees real listings on `/` and `/explorar`;
-(2) owner signup → OTP confirm → `/bienvenida` wizard (registrar palco →
-publicar disponibilidad → choice hub) → listing appears in `/explorar` →
-delete works from `/mis-palcos`; (3) renter signup (social handle
-required) → confirm → preferences → request a suite with a note;
-(4) owner sees it under Solicitudes with the renter's name/history →
-Aceptar; (5) renter pays (Pagada) → Ver instrucciones (Completada) →
-survey; (6) also test Rechazar with a reason, duplicate-email signup
-(409), and an unconfirmed account hitting the request gate (toast +
-banner). Prod-mode: after `npm run build`, hard-refresh deep links on
-:5050 and confirm `/api/stadiums` still returns JSON.
+(2) signup → OTP confirm → preferences → request a suite: the dialog asks
+for a social account first, then sends; (3) same account clicks "Publica
+tu palco" → `/bienvenida` wizard (registrar palco → publicar
+disponibilidad): publishing is blocked with "Tu perfil está en revisión…"
+→ run `scripts/approve_owner.py <email>` → publishing works and the
+listing appears in `/explorar`; (4) that owner can request another
+owner's suite and is blocked from their own; (5) a demo owner sees the
+request under Solicitudes with the renter's name/history → Aceptar;
+(6) renter pays (Pagada) → Ver instrucciones (Completada) → survey;
+(7) also test Rechazar with a reason, `--reject` blocking publishing on
+the very next click, duplicate-email signup (409), and an unconfirmed
+account hitting the request gate (toast + banner). Prod-mode: after
+`npm run build`, hard-refresh deep links on :5050 and confirm
+`/api/stadiums` still returns JSON.
 
 ## 7. Recommended next steps (in priority order)
 

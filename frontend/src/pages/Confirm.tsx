@@ -4,7 +4,7 @@
  * provider is configured server-side (see auth.py's _confirmation_response).
  */
 import { useState } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { toast } from "sonner";
 import { MailCheck } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
@@ -22,7 +22,11 @@ export default function Confirm() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const afterConfirmTarget = user?.role === "renter" ? "/preferencias" : "/bienvenida";
+  // `next` carries an intent through signup (e.g. /publicar). Otherwise
+  // owners-in-progress continue onboarding and everyone else sets their
+  // renting preferences.
+  const next = new URLSearchParams(useSearch()).get("next");
+  const afterConfirmTarget = next || (user?.owner ? "/bienvenida" : "/preferencias");
 
   if (user?.confirmed) {
     navigate(afterConfirmTarget);

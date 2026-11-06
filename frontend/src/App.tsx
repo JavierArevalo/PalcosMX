@@ -15,6 +15,7 @@ import OwnerDashboard from "./pages/OwnerDashboard";
 import Solicitudes from "./pages/Solicitudes";
 import NotFound from "./pages/NotFound";
 import OwnerOnboarding from "./pages/OwnerOnboarding";
+import BecomeOwner from "./pages/BecomeOwner";
 
 function Router() {
   return (
@@ -28,29 +29,38 @@ function Router() {
         </RequireAuth>
       </Route>
       <Route path="/preferencias">
-        <RequireAuth role="renter">
+        <RequireAuth>
           <Preferences />
         </RequireAuth>
       </Route>
       <Route path="/mis-reservas">
-        {/* No role restriction — owners can rent too (just not their own
-            boxes), so they need access to their own rental history here. */}
+        {/* Every account can rent (owners included, just not their own
+            suites), so everyone has a rental history here. */}
         <RequireAuth>
           <RenterDashboard />
         </RequireAuth>
       </Route>
+      <Route path="/publicar">
+        {/* "Publica tu palco": starts owner onboarding for the logged-in
+            account, then continues to /bienvenida. Guests are sent to
+            /acceso with next=/publicar so the intent survives signup and
+            email confirmation. */}
+        <RequireAuth>
+          <BecomeOwner />
+        </RequireAuth>
+      </Route>
       <Route path="/bienvenida">
-        <RequireAuth role="owner">
+        <RequireAuth owner>
           <OwnerOnboarding />
         </RequireAuth>
       </Route>
       <Route path="/mis-palcos">
-        <RequireAuth role="owner">
+        <RequireAuth owner>
           <OwnerDashboard />
         </RequireAuth>
       </Route>
       <Route path="/solicitudes">
-        <RequireAuth role="owner">
+        <RequireAuth owner>
           <Solicitudes />
         </RequireAuth>
       </Route>

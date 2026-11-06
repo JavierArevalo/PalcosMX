@@ -6,10 +6,9 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, post, ApiError, type Me } from "@/lib/api";
+import { api, post, put, ApiError, type Me, type SocialPlatform } from "@/lib/api";
 
 export interface SignupPayload {
-  role: "owner" | "renter";
   name: string;
   email: string;
   password: string;
@@ -25,6 +24,16 @@ interface AuthContextValue {
   signup: (payload: SignupPayload) => Promise<Me>;
   confirm: (code: string) => Promise<Me>;
   resendCode: () => Promise<void>;
+  /** Start owner onboarding (idempotent): creates a draft owner profile. */
+  startOwnerProfile: () => Promise<Me>;
+  /** Link a social account after signup (required before the first request). */
+  linkSocialMedia: (platform: SocialPlatform, handle: string) => Promise<Me>;
+  /**
+   * Re-read /me. The owner profile status changes outside this tab (manual
+   * approval) and as a side effect of other calls (first suite → pending),
+   * so screens that show it refresh on mount.
+   */
+  refresh: () => Promise<Me | null>;
   logout: () => Promise<void>;
 }
 
@@ -96,11 +105,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setDemoCode(res.demo_confirmation_code ?? null);
     },
 
+    async refresh() {
+      try {
+        const me = await api<Me>("/api/auth/me");
+        setMe(me);
+        return me;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) {
+          setMe(null);
+          return null;
+        }
+        throw e;
+      }
+    },
+
+    async startOwnerProfile() {
+      const me = await post<Me>("/api/auth/owner-profile");
+      setMe(me);
+      return me;
+    },
+
+    async linkSocialMedia(platform, handle) {
+      const me = await put<Me>("/api/auth/social-media", { platform, handle });
+      setMe(me);
+      return me;
+    },
+
     async logout() {
       await post("/api/auth/logout");
       setDemoCode(null);
       setMe(null);
-      // Role-scoped data must not leak into the next session.
+      // Per-account data must not leak into the next session.
       queryClient.removeQueries({ queryKey: ["myRequests"] });
       queryClient.removeQueries({ queryKey: ["myBoxes"] });
     },

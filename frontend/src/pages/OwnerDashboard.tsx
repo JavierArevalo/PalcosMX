@@ -3,8 +3,11 @@
  * history. Incoming requests live at their own route, /solicitudes (see
  * pages/Solicitudes.tsx), so the new-request email can deep-link there.
  */
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import AppShell from "@/components/layout/AppShell";
+import OwnerStatusBanner from "@/components/owner/OwnerStatusBanner";
+import { useAuth } from "@/contexts/AuthContext";
 import PageHeading from "@/components/PageHeading";
 import BoxForm from "@/components/owner/BoxForm";
 import BoxCard from "@/components/owner/BoxCard";
@@ -16,6 +19,12 @@ const outfit = { fontFamily: "'Outfit', sans-serif" } as const;
 const serif = { fontFamily: "'Cormorant Garamond', serif" } as const;
 
 export default function OwnerDashboard() {
+  const { refresh } = useAuth();
+  // Approval is a manual step done elsewhere; pick up the latest status.
+  useEffect(() => {
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const { data: boxes, isLoading } = useQuery({
     queryKey: ["myBoxes"],
     queryFn: () => api<Box[]>("/api/my/boxes"),
@@ -38,6 +47,8 @@ export default function OwnerDashboard() {
         accent="Palcos"
         subtitle="Registra tus palcos, publica fechas y gestiona las solicitudes de arrendatarios."
       />
+
+      <OwnerStatusBanner className="mb-8" />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         <div className="bg-[oklch(0.13_0.007_260)] border border-white/6 rounded-lg p-6">
