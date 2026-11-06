@@ -77,7 +77,8 @@ function RequestCard({ request, onSurvey }: { request: RentRequest; onSurvey: (i
 
   const plan = request.payment_plan;
   const pay_ = request.payment;
-  const deposit = pay_?.deposit;
+  // Older records stored the deposit as a number; only the object form has a status.
+  const deposit = typeof pay_?.deposit === "object" ? pay_.deposit : undefined;
   const payLabel = plan
     ? plan.mode === "reservation"
       ? `Reservar con anticipo de ${formatMXN(plan.charge_now)}`

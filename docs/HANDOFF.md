@@ -34,7 +34,7 @@ gets access instructions → post-visit survey.
 |---|---|---|
 | Backend API | Flask + SQLAlchemy, session-cookie auth | `app.py`, `auth.py`, `booking_engine.py`, `models.py`, `db.py` |
 | Database | Postgres (Neon) via `PALCOS_DATABASE_URL` in local `.env` (gitignored; `db.py` loads it via `python-dotenv`); falls back to SQLite (`palcos.db`) if unset. Schema managed by **Alembic** (`migrations/`) — the app auto-upgrades to head on startup. Schema change workflow: edit `models.py` → `uv run alembic revision --autogenerate -m "..."` → restart. `Stadium`/`PrivateBox`/`User` all carry `is_seed_data` (set by `seed()`) so demo rows stay distinguishable from real onboarded data in the same tables. | repo root |
-| Payments | `payments.py` — Stripe Checkout (hosted, MXN) when `STRIPE_SECRET_KEY` is set, simulated otherwise. `POST /api/requests/<id>/checkout` → redirect → `POST …/checkout/confirm` (verifies with Stripe, holds a 20% deposit, then `process_payment` locks the date); `POST /api/stripe/webhook` repeats the confirmation server-side if `STRIPE_WEBHOOK_SECRET` is set. Stripe Customer id is stored in `User.payment_method`. | `payments.py`, `booking_engine.start_checkout/confirm_checkout` |
+| Payments | `payments.py` holds the rules and every Stripe call (simulated without `STRIPE_SECRET_KEY`). PalcosMX is the escrow. `POST /api/requests/<id>/checkout` → Stripe Checkout → `POST …/checkout/confirm` records the charge: a 20% reservation fee if the event is >7 days out (balance charged off-session by `runner.collect_balances` 7 days before; declined → 3-day grace via the same checkout route, then `runner.cancel_unpaid_balances`), else the full price. Fully paid → `_settle` holds a 20% deposit and `_lock_booking` rejects competitors. `POST …/cancel` (renter or owner, refund per `payments.refund_for`), `POST …/deposit/claim` (owner, after the event), `runner.release_deposits` 2 days after. The ledger lives in `RentRequest.payment` (charges, refunds, deposit, owner_share, payout_status). Statuses gained `reserved` and `cancelled`. See `docs/adr/0002`. | `payments.py`, `booking_engine.py` (Paying section), `runner.py` |
 | Notifications | `notifications.py` sends the "new request" / "response reminder" / "auto-rejected" emails via Resend (`RESEND_API_KEY`/`RESEND_FROM_EMAIL` in `.env`). No key configured → simulated (printed), same pattern as the signup OTP. Best-effort: never raises. | `notifications.py` |
 | Request lifecycle runner | `runner.py` — a standalone job, decoupled from the web process on purpose (not started by `app.py`). One pass per invocation: notify owners of new pending requests, remind them once `respond_by` passes (3 days after sent, or 7 days before the event if sooner), auto-reject + tell the renter if still no decision 12h after the reminder. Deploy as a cron / scheduled job (e.g. Railway cron) hitting `uv run python runner.py` on an interval — nothing runs it automatically yet. | `runner.py`, `RentRequest.respond_by`/`owner_notified_at`/`reminder_sent_at` in `models.py` |
 | Frontend | React 19 + TypeScript + Tailwind 4 + Vite SPA, Spanish UI, "Cinematic Dark Luxury" theme (gold on near-black, Cormorant Garamond + Outfit) | `frontend/` |
@@ -163,8 +163,12 @@ by-location|by-stadium/<id>?sort_by=price|capacity`. Owner:
 `POST /api/requests/<id>/checkout` (returns `{url}`; null url = simulated and
 already paid) → `POST /api/requests/<id>/checkout/confirm` `{session_id}` →
 `GET /api/requests/<id>/instructions` → `POST /api/requests/<id>/survey`.
-`POST /api/requests/<id>/payment` is the legacy self-reported payment,
-refused once Stripe is configured. `POST /api/stripe/webhook` is Stripe's.
+`POST /api/requests/<id>/cancel` (renter or owner), `POST
+/api/requests/<id>/deposit/claim` `{amount, reason}` (owner, after the
+event). Request JSON carries `payment_plan` (accepted) and `cancellation`
+(refund preview) so the UI can say what will happen. `POST
+/api/requests/<id>/payment` is the legacy self-reported payment, refused
+once Stripe is configured. `POST /api/stripe/webhook` is Stripe's.
 `GET /api/my/requests`, `PUT /api/my/preferences`. Feed entries include
 `rating` (avg of survey `box_experience`, or null) and `review_count`.
 Errors are `{"error": "..."}`; confirmation-gated 403s add
@@ -224,10 +228,10 @@ account hitting the request gate (toast + banner). Prod-mode: after
 6. **Code-split the bundle** — ~910 kB minified. Lazy-load the dashboard
    routes (`React.lazy`) and consider `manualChunks` for framer-motion
    and leaflet.
-7. **Payments, next layer** — Stripe Checkout is in; still missing:
-   deposit release/capture after the visit (`payments.release_deposit` /
-   `capture_deposit` exist, unused), re-authorizing holds for events more
-   than ~7 days out, and owner payouts (Stripe Connect).
+7. **Payments, next layer** — the escrow lifecycle is in (fee, balance,
+   deposit, refunds). Still missing: owner payouts (Stripe Connect Express
+   onboarding + a transfer of `owner_share` after the event), the dispute
+   webhook, and running `runner.py` on a schedule on Vercel.
 
 ## 8. Known quirks
 

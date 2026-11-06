@@ -24,11 +24,14 @@ with Base44 touches). **Live at [palcos.onrender.com](https://palcos.onrender.co
   "Payments"). With `STRIPE_SECRET_KEY` set, a booking is locked only after
   Stripe confirms the charge; the self-reported "Marcar Pago Completado"
   click only exists as the fallback when Stripe isn't configured.
-- [ ] Deposit lifecycle — the 20% deposit is held as a card authorization at
-  payment time, but nothing releases or captures it yet (`payments.
-  release_deposit` / `capture_deposit` exist, nothing calls them), and card
-  holds expire after ~7 days, before most events. Needs a re-authorization
-  or charge-and-refund strategy, plus owner payouts (Stripe Connect).
+- [x] Deposit lifecycle — held once the price is fully paid (always inside
+  the 7-day window, so it never lapses), released by the runner after the
+  event or claimed by the owner. See "Payments".
+- [ ] Owner payouts — the owner's share is recorded as held on each paid
+  request (`payment.owner_share`, `payout_status`); paying it out needs
+  Stripe Connect onboarding and a transfer after the event.
+- [ ] Disputes — a `charge.dispute.created` webhook should freeze the
+  booking and notify the team; nothing handles it yet.
 
 ## Single account model
 
@@ -65,14 +68,21 @@ for why and `GLOSSARY.md` for the vocabulary.
 
 ## Payments
 
-Renters pay through [Stripe Checkout](https://stripe.com/docs/payments/checkout)
-(hosted page, MXN). "Pagar con tarjeta" in `/mis-reservas` asks the API for a
-Checkout URL, Stripe takes the payment for the listing price and brings the
-renter back; the API verifies the session with Stripe, places a **20%
-deposit hold** (an uncaptured PaymentIntent on the same card) and only then
-marks the request paid and locks the date. `POST /api/stripe/webhook`
-(`checkout.session.completed`) does the same confirmation for renters who
-close the tab before coming back.
+PalcosMX is the escrow: every charge lands in the platform's Stripe balance
+and owners are paid out later (Stripe Connect, not built yet). Renters pay
+through [Stripe Checkout](https://stripe.com/docs/payments/checkout) (hosted
+page, MXN); the API verifies each session with Stripe before anything
+changes, and `POST /api/stripe/webhook` (`checkout.session.completed`)
+repeats the confirmation for renters who close the tab. The rules live in
+`payments.py` and `docs/adr/0002-escrow-and-payment-schedule.md`:
+
+| Situation | What happens |
+|---|---|
+| Event more than 7 days away | 20% **reservation fee** now; the **balance** is charged to the saved card by `runner.py` 7 days before the event. Declined card → 3 days to pay the balance by card in Mis Reservas, then the booking is cancelled and the fee kept. |
+| Event within 7 days | Full price now. |
+| Price fully paid | A 20% **deposit** is held (uncaptured) on the card, released by the runner 2 days after the event unless the owner claims part of it from Solicitudes. |
+| Renter cancels | More than 7 days before: fee kept. Inside 7 days: 50% kept. Inside 48 h: no refund. Deposit always released. |
+| Owner cancels | Everything refunded, deposit released, the date is freed (not republished). |
 
 | Variable | Effect |
 |---|---|
@@ -274,8 +284,10 @@ delete the seeded rows directly).
   than through `runner.py` since it's needed right away), login/logout/me.
   Identity lives in a server-signed session cookie (7-day persistence);
   set `PALCOS_SECRET_KEY` in the environment for anything beyond local dev.
-- `payments.py` — Stripe: Checkout Session creation, verification on
-  return/webhook, the deposit hold, and the simulated fallback switch.
+- `payments.py` — the money rules (payment plan, cancellation refunds) and
+  every Stripe call: Checkout Sessions, off-session balance charges, the
+  deposit hold/capture/release, refunds, webhook parsing, and the simulated
+  twin of each when no key is set.
 - `notifications.py` — outbound emails: the signup/resend confirmation
   code (sent inline from `auth.py`) and the rent-request lifecycle emails
   (sent by `runner.py`) via Resend; simulated (printed) without an API key.
@@ -322,8 +334,8 @@ delete the seeded rows directly).
 ## Notes on what's simplified for the prototype
 
 - Payments use Stripe Checkout in test mode when `STRIPE_SECRET_KEY` is
-  set, and are simulated otherwise (see "Payments"). Owner payouts, deposit
-  release/capture and re-authorization are not built.
+  set, and are simulated otherwise (see "Payments"). Owner payouts and
+  dispute handling are not built.
 - `POST /api/stadiums` is unauthenticated (there's no admin role yet).
 - `preferred_teams` is collected and stored but not yet used in
   `suggest_stadium()` scoring.

@@ -79,6 +79,45 @@ _Avoid_: booking request, reservation request, solicitud (in code)
 A rent request that has been accepted and paid, locking the date.
 _Avoid_: reservation, confirmed request
 
+### Money
+
+**Escrow**:
+PalcosMX holding a booking's money between the renter paying and the owner
+being paid out. Every charge lands with PalcosMX first.
+_Avoid_: platform balance, holding account
+
+**Reservation fee**:
+The part of the price (20%) a renter pays up front when the event is more
+than 7 days away. It commits the date and is what an early cancellation
+costs.
+_Avoid_: deposit, down payment, anticipo (in code)
+
+**Balance**:
+What is left of the price after the reservation fee, charged to the saved
+card 7 days before the event.
+_Avoid_: remainder, second payment, saldo (in code)
+
+**Deposit**:
+A 20% amount held on the renter's card, not charged, once the price is fully
+paid, to cover damage. Released after the event unless the owner claims part
+of it.
+_Avoid_: security deposit, guarantee, hold (as a noun)
+
+**Deposit claim**:
+The owner keeping part or all of the deposit after the event, with a reason
+the renter is told.
+_Avoid_: damage charge, capture (in prose)
+
+**Reservation window**:
+The 7 days before an event. Inside it the full price is due and the
+cancellation terms get stricter.
+_Avoid_: cutoff, grace period
+
+**Cancellation policy**:
+What a renter gets back when cancelling: everything but the reservation fee
+before the window, half the price inside it, nothing within 48 hours. An
+owner cancelling refunds everything.
+
 **Stadium**:
 A venue that contains palcos.
 _Avoid_: venue, arena
