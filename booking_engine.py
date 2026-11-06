@@ -49,6 +49,7 @@ CITY_COORDS: dict[str, tuple[float, float]] = {
 
 
 UNVERIFIED_OWNER_MESSAGE = "Tu perfil está en revisión. Podrás publicar cuando lo aprobemos."
+REJECTED_OWNER_MESSAGE = "Tu perfil de propietario fue rechazado. No puedes registrar ni publicar palcos."
 SOCIAL_MEDIA_REQUIRED_MESSAGE = ("Vincula al menos una red social antes de solicitar un palco. "
                                  "Los propietarios la usan para conocer a quién le rentan.")
 
@@ -128,7 +129,7 @@ class BookingEngine:
         if profile is None:
             raise ValueError("Primero activa tu perfil de propietario para registrar un palco.")
         if not profile.can_create_boxes:
-            raise ValueError("Tu perfil de propietario fue rechazado. No puedes registrar palcos.")
+            raise ValueError(REJECTED_OWNER_MESSAGE)
         if db_session.get(Stadium, stadium_id) is None:
             raise ValueError("Unknown stadium")
 
@@ -144,7 +145,10 @@ class BookingEngine:
         """Add Listing(): owner posts a date for which they want to rent
         their private box. Only verified owners can publish."""
         box = self._get_box(box_id)
-        if not self._get_user(box.owner_id).is_verified_owner:
+        owner_profile = self._get_user(box.owner_id).owner_profile
+        if owner_profile is not None and not owner_profile.can_create_boxes:
+            raise ValueError(REJECTED_OWNER_MESSAGE)
+        if owner_profile is None or not owner_profile.is_verified:
             raise ValueError(UNVERIFIED_OWNER_MESSAGE)
         listing = box.add_listing(date, price, capacity, description)
         db_session.flush()

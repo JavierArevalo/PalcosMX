@@ -24,7 +24,7 @@ from sqlalchemy.exc import IntegrityError
 
 import notifications
 from db import db_session
-from booking_engine import UNVERIFIED_OWNER_MESSAGE
+from booking_engine import UNVERIFIED_OWNER_MESSAGE, REJECTED_OWNER_MESSAGE
 from models import User
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -76,7 +76,7 @@ def owner_required(fn):
             return jsonify({"error": "Activa tu perfil de propietario primero.",
                             "needs_owner_profile": True}), 403
         if not profile.can_create_boxes:
-            return jsonify({"error": "Tu perfil de propietario fue rechazado.",
+            return jsonify({"error": REJECTED_OWNER_MESSAGE,
                             "owner_status": profile.status}), 403
         return fn(*args, **kwargs)
     return wrapper
@@ -93,6 +93,9 @@ def verified_owner_required(fn):
         if profile is None:
             return jsonify({"error": "Activa tu perfil de propietario primero.",
                             "needs_owner_profile": True}), 403
+        if not profile.can_create_boxes:
+            return jsonify({"error": REJECTED_OWNER_MESSAGE,
+                            "owner_status": profile.status}), 403
         if not profile.is_verified:
             return jsonify({"error": UNVERIFIED_OWNER_MESSAGE,
                             "owner_status": profile.status}), 403
