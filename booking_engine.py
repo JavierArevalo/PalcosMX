@@ -22,7 +22,7 @@ import datetime
 import math
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 import notifications
 from db import db_session
@@ -522,7 +522,7 @@ class BookingEngine:
 
     def get_user_by_email(self, email: str) -> Optional["Owner | Renter"]:
         from models import User
-        return db_session.scalar(select(User).where(User.email == email))
+        return db_session.scalar(select(User).where(func.lower(User.email) == email.lower()))
 
     def _get_owner(self, owner_id: str) -> Owner:
         owner = db_session.get(Owner, owner_id)

@@ -14,6 +14,15 @@ for name in ("VERCEL", "VERCEL_ENV", "PALCOS_ENV"):
 import pytest  # noqa: E402
 
 import app as palcos  # noqa: E402
+import db  # noqa: E402
+from models import AuthThrottle  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limits():
+    yield
+    with db.engine.begin() as connection:
+        connection.execute(AuthThrottle.__table__.delete())
 
 
 @pytest.fixture

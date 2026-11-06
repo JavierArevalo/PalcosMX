@@ -35,6 +35,16 @@ def session_secret_key() -> str:
     return key
 
 
+def client_ip() -> str:
+    """The caller's address. Vercel sets this header itself, so a client can't
+    spoof it. Other headers aren't trusted, since anyone can send them."""
+    if os.environ.get("VERCEL_ENV"):
+        forwarded = request.headers.get("X-Vercel-Forwarded-For", "")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return request.remote_addr or "unknown"
+
+
 def cookie_settings() -> dict:
     return {
         "SESSION_COOKIE_HTTPONLY": True,
