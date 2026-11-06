@@ -3,17 +3,21 @@
  * pending → accepted (pay) → paid (instructions) → completed (survey).
  * Includes the editable preferences card.
  *
- * Payment goes through Stripe Checkout: "Pagar con tarjeta" asks the API
- * for a Checkout URL and sends the renter there; Stripe brings them back
- * here with ?checkout=success&request=…&session_id=…, which we confirm with
- * the API before showing the booking as paid. Without Stripe configured
- * server-side the API simulates the payment and returns no URL.
+ * Payment goes through Stripe Checkout: the pay button asks the API for a
+ * Checkout URL and sends the renter there; Stripe brings them back here
+ * with ?checkout=success&request=…&session_id=…, which we confirm with the
+ * API. Far-out events take a reservation fee now and the balance later
+ * (automatically, or here if the card was declined); near events are paid
+ * in full. The API tells us the plan and the cancellation refund up front
+ * so the buttons can say exactly what will happen. Without Stripe
+ * configured server-side the API simulates the payment and returns no URL.
  */
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CreditCard, ScrollText, MessageSquareHeart } from "lucide-react";
+import { CreditCard, ScrollText, MessageSquareHeart, Ban } from "lucide-react";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import AppShell from "@/components/layout/AppShell";
 import PageHeading from "@/components/PageHeading";
 import StatusBadge from "@/components/StatusBadge";
@@ -67,7 +71,19 @@ function RequestCard({ request, onSurvey }: { request: RentRequest; onSurvey: (i
     }
   };
 
-  const deposit = Math.round(request.price * 0.2 * 100) / 100;
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const cancel = () =>
+    run(() => post(`/api/requests/${request.id}/cancel`, {}), "Reserva cancelada.").then(() => setCancelOpen(false));
+
+  const plan = request.payment_plan;
+  const pay_ = request.payment;
+  const deposit = pay_?.deposit;
+  const payLabel = plan
+    ? plan.mode === "reservation"
+      ? `Reservar con anticipo de ${formatMXN(plan.charge_now)}`
+      : `Pagar ${formatMXN(plan.charge_now)} con tarjeta`
+    : "Pagar con tarjeta";
+  const canCancel = request.status === "accepted" || request.status === "reserved" || request.status === "paid";
 
   const instructions = () => run(() => api(`/api/requests/${request.id}/instructions`));
 
@@ -106,27 +122,85 @@ function RequestCard({ request, onSurvey }: { request: RentRequest; onSurvey: (i
         </p>
       )}
 
+      {/* Money status */}
+      {request.status === "accepted" && plan && (
+        <p className="text-xs text-[oklch(0.58_0.010_260)]" style={outfit}>
+          {plan.mode === "reservation"
+            ? `El saldo de ${formatMXN(plan.balance)} se cobrará a la misma tarjeta el ${formatDate(plan.balance_due_at!.slice(0, 10))}. Después retendremos un depósito en garantía de ${formatMXN(plan.deposit)} que se libera tras el evento.`
+            : `Retendremos un depósito en garantía de ${formatMXN(plan.deposit)} en tu tarjeta, liberado tras el evento.`}
+        </p>
+      )}
+      {request.status === "reserved" && pay_ && (
+        <p className="text-xs text-[oklch(0.75_0.008_80)]" style={outfit}>
+          Anticipo de {formatMXN(pay_.paid_total ?? 0)} pagado.{" "}
+          {pay_.balance_status === "action_required" ? (
+            <span className="text-red-300">
+              No pudimos cobrar el saldo de {formatMXN(pay_.balance ?? 0)}; págalo antes del{" "}
+              {formatDate((pay_.balance_deadline ?? "").slice(0, 10))} o la reserva se cancela.
+            </span>
+          ) : (
+            <>Saldo de {formatMXN(pay_.balance ?? 0)} programado para el {formatDate((pay_.balance_due_at ?? "").slice(0, 10))}.</>
+          )}
+        </p>
+      )}
+      {(request.status === "paid" || request.status === "completed") && deposit && (
+        <p className="text-xs text-[oklch(0.58_0.010_260)]" style={outfit}>
+          {deposit.status === "authorized" && `Depósito en garantía de ${formatMXN(deposit.amount)} retenido en tu tarjeta; se libera tras el evento.`}
+          {deposit.status === "released" && `Depósito en garantía de ${formatMXN(deposit.amount)} liberado.`}
+          {deposit.status === "captured" && `El propietario reclamó ${formatMXN(deposit.captured_amount ?? 0)} del depósito: ${deposit.claim_reason}`}
+          {(deposit.status === "failed" || (deposit.status !== "authorized" && deposit.status !== "released" && deposit.status !== "captured" && deposit.status !== "pending" && deposit.status !== "not_required")) &&
+            "No se pudo retener el depósito en garantía — te contactaremos."}
+        </p>
+      )}
+      {request.status === "cancelled" && pay_?.cancellation && (
+        <p className="text-xs text-[oklch(0.58_0.010_260)]" style={outfit}>
+          {pay_.cancellation.by === "owner" ? "Cancelada por el propietario. " : pay_.cancellation.by === "system" ? "Cancelada por saldo sin pagar. " : "Cancelaste esta reserva. "}
+          Reembolso: {formatMXN(pay_.refunded_total ?? 0)}
+          {(pay_.kept_total ?? 0) > 0 ? ` · retenido: ${formatMXN(pay_.kept_total ?? 0)}` : ""}.
+        </p>
+      )}
+
       {/* Actions per status */}
       <div className="flex flex-wrap gap-2">
         {request.status === "accepted" && (
           <Button onClick={pay} disabled={busy} size="sm" className="btn-gold rounded-sm">
-            <CreditCard size={14} />
-            {busy ? "Redirigiendo a Stripe..." : `Pagar con tarjeta (${formatMXN(request.price)} + ${formatMXN(deposit)} de depósito)`}
+            <CreditCard size={14} /> {busy ? "Redirigiendo a Stripe..." : payLabel}
           </Button>
         )}
-        {request.status === "paid" && request.payment?.provider === "stripe" && (
-          <span className="self-center text-xs text-[oklch(0.58_0.010_260)]" style={outfit}>
-            {request.payment.deposit_status === "authorized"
-              ? `Depósito de ${formatMXN(request.payment.deposit ?? deposit)} retenido en tu tarjeta.`
-              : request.payment.deposit_status === "failed"
-                ? "No se pudo retener el depósito — te contactaremos."
-                : null}
-          </span>
+        {request.status === "reserved" && pay_?.balance_status !== "paid" && (
+          <Button onClick={pay} disabled={busy} size="sm" className={pay_?.balance_status === "action_required" ? "btn-gold rounded-sm" : "rounded-sm"} variant={pay_?.balance_status === "action_required" ? "default" : "outline"}>
+            <CreditCard size={14} /> {busy ? "Redirigiendo a Stripe..." : `Pagar saldo ahora (${formatMXN(pay_?.balance ?? 0)})`}
+          </Button>
+        )}
+        {canCancel && request.cancellation && (
+          <Button onClick={() => setCancelOpen(true)} disabled={busy} size="sm" variant="ghost" className="rounded-sm text-[oklch(0.58_0.010_260)] hover:text-red-300" style={outfit}>
+            <Ban size={14} /> Cancelar reserva
+          </Button>
         )}
         {request.status === "paid" && (
           <Button onClick={instructions} disabled={busy} size="sm" variant="outline" className="rounded-sm border-[oklch(0.72_0.12_75/40%)] text-[oklch(0.82_0.10_80)]" style={outfit}>
             <ScrollText size={14} /> Ver instrucciones de acceso
           </Button>
+        )}
+        {request.cancellation && (
+          <ConfirmDialog
+            open={cancelOpen}
+            onOpenChange={setCancelOpen}
+            title="Cancelar reserva"
+            description={
+              <>
+                {formatDate(request.date)} · {formatMXN(request.price)}. {request.cancellation.text}
+                <br />
+                Se te reembolsan <span className="text-white">{formatMXN(request.cancellation.refund)}</span>
+                {request.cancellation.kept > 0 ? <> y se retienen {formatMXN(request.cancellation.kept)}</> : null}.
+                {deposit?.status === "authorized" ? " El depósito en garantía se libera." : ""}
+              </>
+            }
+            confirmLabel="Sí, cancelar"
+            busyLabel="Cancelando..."
+            busy={busy}
+            onConfirm={cancel}
+          />
         )}
         {request.status === "completed" && !request.survey && (
           <Button onClick={() => onSurvey(request.id)} size="sm" variant="outline" className="rounded-sm border-white/15" style={outfit}>

@@ -1,11 +1,15 @@
 /**
  * Owner: one incoming rent request with renter context (name, note,
- * booking history) and accept/decline actions.
+ * booking history) and accept/decline actions. Once the renter has paid
+ * (reserved/paid) the owner can still cancel — with a full refund to the
+ * renter — and after the event can claim part of the deposit for damages.
  */
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, X } from "lucide-react";
+import { Check, X, Ban, ShieldAlert } from "lucide-react";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import { Input } from "@/components/ui/input";
 import { post, type Box, type BoxRequest } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
@@ -60,6 +64,31 @@ export default function RequestRow({ request, box }: { request: BoxRequest; box:
     }
   };
 
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [claimOpen, setClaimOpen] = useState(false);
+  const [claimAmount, setClaimAmount] = useState("");
+  const [claimReason, setClaimReason] = useState("");
+
+  const act = async (fn: () => Promise<unknown>, ok: string, close: () => void) => {
+    setBusy(true);
+    try {
+      await fn();
+      toast.success(ok);
+      close();
+      refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "La acción no se pudo completar");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cancelBooking = () =>
+    act(() => post(`/api/requests/${request.request_id}/cancel`, { reason: reason.trim() }), "Reserva cancelada; el arrendatario recibe el reembolso completo.", () => setCancelOpen(false));
+  const claimDeposit = () =>
+    act(() => post(`/api/requests/${request.request_id}/deposit/claim`, { amount: Number(claimAmount), reason: claimReason.trim() }), "Reclamación registrada.", () => setClaimOpen(false));
+
+  const paidLike = request.status === "reserved" || request.status === "paid";
+  const eventPassed = request.date <= new Date().toISOString().slice(0, 10);
   const historyCount = request.renter_history?.length ?? 0;
 
   return (
@@ -122,6 +151,16 @@ export default function RequestRow({ request, box }: { request: BoxRequest; box:
 
       <div className="flex items-center gap-3">
         <StatusBadge status={request.status} />
+        {paidLike && (
+          <Button onClick={() => setCancelOpen(true)} disabled={busy} size="sm" variant="ghost" className="rounded-sm text-[oklch(0.58_0.010_260)] hover:text-red-300" style={outfit}>
+            <Ban size={14} /> Cancelar
+          </Button>
+        )}
+        {(request.status === "paid" || request.status === "completed") && eventPassed && (
+          <Button onClick={() => setClaimOpen(true)} disabled={busy} size="sm" variant="outline" className="rounded-sm border-white/15" style={outfit}>
+            <ShieldAlert size={14} /> Reclamar depósito
+          </Button>
+        )}
         {request.status === "pending" && (
           <div className="flex gap-2">
             <Button onClick={accept} disabled={busy} size="sm" className="btn-gold rounded-sm">
@@ -140,6 +179,35 @@ export default function RequestRow({ request, box }: { request: BoxRequest; box:
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={cancelOpen}
+        onOpenChange={setCancelOpen}
+        title="Cancelar la reserva"
+        description={<>{request.renter_name} · {formatDate(request.date)}. Cancelar como propietario reembolsa al arrendatario todo lo que pagó y libera su depósito. La fecha vuelve a quedar libre, pero no se publica de nuevo sola.</>}
+        confirmLabel="Cancelar reserva"
+        busyLabel="Cancelando..."
+        busy={busy}
+        onConfirm={cancelBooking}
+      >
+        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Motivo (el arrendatario lo verá)" rows={2} style={outfit} />
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={claimOpen}
+        onOpenChange={setClaimOpen}
+        title="Reclamar depósito en garantía"
+        description={<>{request.renter_name} · {formatDate(request.date)}. Indica cuánto del depósito (20% del precio) retienes y por qué; el arrendatario recibirá el motivo por correo y el resto se libera.</>}
+        confirmLabel="Reclamar"
+        busyLabel="Reclamando..."
+        busy={busy}
+        onConfirm={claimDeposit}
+      >
+        <div className="space-y-2">
+          <Input type="number" min="1" step="0.01" placeholder="Monto (MXN)" value={claimAmount} onChange={(e) => setClaimAmount(e.target.value)} />
+          <Textarea value={claimReason} onChange={(e) => setClaimReason(e.target.value)} placeholder="Motivo (daños, limpieza extra, etc.)" rows={2} style={outfit} />
+        </div>
+      </ConfirmDialog>
 
       <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
         <DialogContent className="bg-[oklch(0.13_0.007_260)] border-white/10">

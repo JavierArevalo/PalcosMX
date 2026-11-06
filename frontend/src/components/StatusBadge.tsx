@@ -13,6 +13,10 @@ const STATUS_STYLES: Record<string, { label: string; className: string }> = {
     label: "Aceptada",
     className: "border-emerald-500/40 text-emerald-300 bg-emerald-500/10",
   },
+  reserved: {
+    label: "Reservada",
+    className: "border-emerald-500/40 text-emerald-300 bg-emerald-500/10",
+  },
   paid: {
     label: "Pagada",
     className: "border-emerald-500/50 text-emerald-200 bg-emerald-500/15",
@@ -24,6 +28,10 @@ const STATUS_STYLES: Record<string, { label: string; className: string }> = {
   completed: {
     label: "Completada",
     className: "border-white/20 text-white bg-white/5",
+  },
+  cancelled: {
+    label: "Cancelada",
+    className: "border-white/15 text-[oklch(0.65_0.010_260)] bg-white/5",
   },
 };
 

@@ -145,7 +145,7 @@ export interface RentRequest {
   renter_id: string;
   date: string;
   price: number;
-  status: "pending" | "accepted" | "rejected" | "paid" | "completed";
+  status: "pending" | "accepted" | "rejected" | "reserved" | "paid" | "completed" | "cancelled";
   reject_reason: string | null;
   message: string;
   event_type: string | null;
@@ -156,16 +156,49 @@ export interface RentRequest {
   payment: PaymentRecord | null;
   instructions: string | null;
   survey: Record<string, unknown> | null;
+  /** Accepted requests only: what "pay now" charges (see payments.plan_for). */
+  payment_plan: PaymentPlan | null;
+  /** What cancelling right now would refund; null when nothing to cancel. */
+  cancellation: CancellationPreview | null;
 }
 
-/** What the API records on a paid request (see booking_engine.process_payment). */
+export interface PaymentPlan {
+  mode: "reservation" | "full";
+  charge_now: number;
+  reservation_fee: number;
+  balance: number;
+  balance_due_at: string | null;
+  balance_deadline: string | null;
+  deposit: number;
+}
+
+export interface CancellationPreview {
+  refund: number;
+  kept: number;
+  rule: "early" | "late" | "last_minute" | "owner_cancelled";
+  text: string;
+}
+
+/** The money ledger kept on a request (see booking_engine.start_checkout). */
 export interface PaymentRecord {
-  provider: "stripe" | "simulated" | string;
-  status: "in_escrow" | "checkout_pending" | string;
-  amount?: number;
-  deposit?: number;
-  /** Stripe only: the deposit hold on the card. */
-  deposit_status?: "authorized" | "failed" | "not_required" | string;
+  provider?: string;
+  price?: number;
+  reservation_fee?: number;
+  balance?: number;
+  balance_due_at?: string | null;
+  balance_deadline?: string | null;
+  balance_status?: "scheduled" | "action_required" | "paid" | "not_applicable" | "cancelled" | string;
+  balance_failure?: string;
+  paid_total?: number;
+  refunded_total?: number;
+  kept_total?: number;
+  deposit?: {
+    amount: number;
+    status: "pending" | "authorized" | "released" | "captured" | "failed" | "not_required" | string;
+    captured_amount?: number;
+    claim_reason?: string;
+  };
+  cancellation?: { by: "renter" | "owner" | "system"; rule: string; reason: string; at: string };
   paid_at?: string;
 }
 
