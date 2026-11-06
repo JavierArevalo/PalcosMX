@@ -153,9 +153,26 @@ export interface RentRequest {
   expected_guests: number | null;
   max_guests: number | null;
   needs_catering: boolean | null;
-  payment: Record<string, unknown> | null;
+  payment: PaymentRecord | null;
   instructions: string | null;
   survey: Record<string, unknown> | null;
+}
+
+/** What the API records on a paid request (see booking_engine.process_payment). */
+export interface PaymentRecord {
+  provider: "stripe" | "simulated" | string;
+  status: "in_escrow" | "checkout_pending" | string;
+  amount?: number;
+  deposit?: number;
+  /** Stripe only: the deposit hold on the card. */
+  deposit_status?: "authorized" | "failed" | "not_required" | string;
+  paid_at?: string;
+}
+
+/** POST /api/requests/<id>/checkout: url is null when payment is simulated. */
+export interface CheckoutStart {
+  url: string | null;
+  request: RentRequest;
 }
 
 export interface BoxListing {

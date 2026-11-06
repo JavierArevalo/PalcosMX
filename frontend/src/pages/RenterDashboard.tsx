@@ -2,8 +2,15 @@
  * /mis-reservas — the renter's request lifecycle:
  * pending → accepted (pay) → paid (instructions) → completed (survey).
  * Includes the editable preferences card.
+ *
+ * Payment goes through Stripe Checkout: "Pagar con tarjeta" asks the API
+ * for a Checkout URL and sends the renter there; Stripe brings them back
+ * here with ?checkout=success&request=…&session_id=…, which we confirm with
+ * the API before showing the booking as paid. Without Stripe configured
+ * server-side the API simulates the payment and returns no URL.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useSearch } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CreditCard, ScrollText, MessageSquareHeart } from "lucide-react";
@@ -13,7 +20,7 @@ import StatusBadge from "@/components/StatusBadge";
 import SurveyDialog from "@/components/renter/SurveyDialog";
 import PreferencesForm from "@/components/renter/PreferencesForm";
 import { useAuth } from "@/contexts/AuthContext";
-import { api, post, type RentRequest } from "@/lib/api";
+import { api, post, type CheckoutStart, type RentRequest } from "@/lib/api";
 import { formatMXN, formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -40,21 +47,27 @@ function RequestCard({ request, onSurvey }: { request: RentRequest; onSurvey: (i
     }
   };
 
-  // No real payment gateway yet — this is a self-reported toggle. Marking
-  // it here is also what locks in the date: any other pending request for
-  // this box/date gets auto-rejected only at this point (see
+  // Paying is what locks in the date: any other pending request for this
+  // box/date gets auto-rejected only once payment is confirmed (see
   // process_payment), not when the owner first accepted this one.
-  const pay = () =>
-    run(
-      () =>
-        post(`/api/requests/${request.id}/payment`, {
-          amount: request.price,
-          deposit: Math.round(request.price * 1.2 * 100) / 100,
-          provider: "stripe",
-          token: "tok_demo",
-        }),
-      "Pago confirmado — tu suite está reservada.",
-    );
+  const pay = async () => {
+    setBusy(true);
+    try {
+      const started = await post<CheckoutStart>(`/api/requests/${request.id}/checkout`);
+      if (started.url) {
+        window.location.assign(started.url); // off to Stripe Checkout
+        return;
+      }
+      toast.success("Pago confirmado — tu suite está reservada.");
+      refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo iniciar el pago");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deposit = Math.round(request.price * 0.2 * 100) / 100;
 
   const instructions = () => run(() => api(`/api/requests/${request.id}/instructions`));
 
@@ -97,8 +110,18 @@ function RequestCard({ request, onSurvey }: { request: RentRequest; onSurvey: (i
       <div className="flex flex-wrap gap-2">
         {request.status === "accepted" && (
           <Button onClick={pay} disabled={busy} size="sm" className="btn-gold rounded-sm">
-            <CreditCard size={14} /> Marcar Pago Completado ({formatMXN(request.price)} + depósito)
+            <CreditCard size={14} />
+            {busy ? "Redirigiendo a Stripe..." : `Pagar con tarjeta (${formatMXN(request.price)} + ${formatMXN(deposit)} de depósito)`}
           </Button>
+        )}
+        {request.status === "paid" && request.payment?.provider === "stripe" && (
+          <span className="self-center text-xs text-[oklch(0.58_0.010_260)]" style={outfit}>
+            {request.payment.deposit_status === "authorized"
+              ? `Depósito de ${formatMXN(request.payment.deposit ?? deposit)} retenido en tu tarjeta.`
+              : request.payment.deposit_status === "failed"
+                ? "No se pudo retener el depósito — te contactaremos."
+                : null}
+          </span>
         )}
         {request.status === "paid" && (
           <Button onClick={instructions} disabled={busy} size="sm" variant="outline" className="rounded-sm border-[oklch(0.72_0.12_75/40%)] text-[oklch(0.82_0.10_80)]" style={outfit}>
@@ -120,9 +143,41 @@ function RequestCard({ request, onSurvey }: { request: RentRequest; onSurvey: (i
   );
 }
 
+/** Handles the return from Stripe Checkout (success or cancel). */
+function useCheckoutReturn() {
+  const queryClient = useQueryClient();
+  const search = useSearch();
+  const [, navigate] = useLocation();
+  const handled = useRef(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    const outcome = params.get("checkout");
+    const requestId = params.get("request");
+    if (!outcome || !requestId || handled.current) return;
+    handled.current = true;
+    // Drop the query string so a reload doesn't re-run this.
+    navigate("/mis-reservas", { replace: true });
+
+    if (outcome === "cancel") {
+      toast.info("Pago cancelado. Tu solicitud sigue aceptada; puedes pagar cuando quieras.");
+      return;
+    }
+    const sessionId = params.get("session_id");
+    if (!sessionId) return;
+    post<RentRequest>(`/api/requests/${requestId}/checkout/confirm`, { session_id: sessionId })
+      .then(() => {
+        toast.success("Pago confirmado — tu suite está reservada.");
+        queryClient.invalidateQueries({ queryKey: ["myRequests"] });
+      })
+      .catch((e) => toast.error(e instanceof Error ? e.message : "No se pudo confirmar el pago"));
+  }, [search, navigate, queryClient]);
+}
+
 export default function RenterDashboard() {
   const { user } = useAuth();
   const [surveyTarget, setSurveyTarget] = useState<string | null>(null);
+  useCheckoutReturn();
   const { data: requests, isLoading } = useQuery({
     queryKey: ["myRequests"],
     queryFn: () => api<RentRequest[]>("/api/my/requests"),
