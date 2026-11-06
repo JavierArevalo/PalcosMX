@@ -345,6 +345,10 @@ class User(Base):
     created_at: Mapped[str] = mapped_column(String, default=utcnow_iso)
     is_seed_data: Mapped[bool] = mapped_column(Boolean, default=False)  # True for demo accounts from seed()
 
+    # Owner capability (None until the user starts owner onboarding).
+    owner_profile: Mapped[Optional["OwnerProfile"]] = relationship(
+        back_populates="user", uselist=False, cascade="all, delete-orphan")
+
     __mapper_args__ = {"polymorphic_on": role, "polymorphic_identity": "user"}
 
     def __init__(self, name: str, email: str, password: str,
@@ -367,6 +371,52 @@ class User(Base):
     def connect_social_media(self, platform: str, handle: str) -> None:
         self.social_media = {**self.social_media, platform: handle}
 
+
+
+OWNER_PROFILE_STATUSES = ("draft", "pending", "verified", "rejected")
+
+
+class OwnerProfile(Base):
+    """Owning suites is a capability added to a regular account, not a
+    separate account type. The profile tracks where the user is in owner
+    onboarding and whether we've vetted them:
+
+    - draft:    onboarding started (profile created, no suite yet)
+    - pending:  first suite created, awaiting manual review
+    - verified: may publish listings
+    - rejected: may not create suites or publish
+
+    Approval/rejection is a manual command (scripts/approve_owner.py); the
+    status is always read from the database, never cached in the session,
+    so a decision takes effect on the user's very next request."""
+    __tablename__ = "owner_profiles"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), unique=True)
+    status: Mapped[str] = mapped_column(String(10), default="draft")
+    verification_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # proof of access / reviewer notes
+    created_at: Mapped[str] = mapped_column(String, default=utcnow_iso)
+    updated_at: Mapped[str] = mapped_column(String, default=utcnow_iso, onupdate=utcnow_iso)
+
+    user: Mapped["User"] = relationship(back_populates="owner_profile")
+
+    @property
+    def is_verified(self) -> bool:
+        return self.status == "verified"
+
+    @property
+    def can_create_boxes(self) -> bool:
+        return self.status != "rejected"
+
+    def set_status(self, status: str, notes: Optional[str] = None) -> None:
+        if status not in OWNER_PROFILE_STATUSES:
+            raise ValueError(f"Unknown owner profile status: {status}")
+        self.status = status
+        if notes is not None:
+            self.verification_notes = notes
+
+    def to_dict(self) -> dict:
+        return {"status": self.status}
 
 class Owner(User):
     """Owner-specific behavior: create/manage private boxes."""
