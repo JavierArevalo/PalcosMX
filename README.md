@@ -15,8 +15,11 @@ with Base44 touches). **Live at [palcos.onrender.com](https://palcos.onrender.co
 
 - [ ] Test and send real notification emails to actual renters/owners (not
   just the demo accounts) to confirm deliverability at small scale.
-- [ ] Renter → owner account upgrade path — currently a renter can't become
-  an owner without a separate signup; owners can already rent (see below).
+- [x] Renter → owner account upgrade path — done: there is one kind of
+  account, and owning suites is a capability added through an owner profile
+  (see "Single account model" below).
+- [ ] Drop the legacy `role` column on `users`. Nothing reads it anymore;
+  it's kept so a rollback to the previous deployment still works.
 - [ ] Real payment confirmation mechanism — `process_payment()` is the
   Stripe integration point. This got more load-bearing than it used to
   be: the renter's "Marcar Pago Completado" button is just a
@@ -29,9 +32,43 @@ with Base44 touches). **Live at [palcos.onrender.com](https://palcos.onrender.co
   payment provider, etc.) in place of the click before this matters for
   anything beyond a demo.
 
+## Single account model
+
+There is one kind of account. Everyone can browse, request and book palcos;
+owning palcos is a capability added to the same account through an **owner
+profile** ("Publica tu palco" in the navbar or landing page, which opens
+`/publicar`). The profile has a status:
+
+| Status | Meaning |
+|---|---|
+| `draft` | Onboarding started |
+| `pending` | First palco registered, awaiting review |
+| `verified` | May publish listings |
+| `rejected` | May not register or publish |
+
+Any confirmed account with a profile that isn't `rejected` can register
+palcos; only `verified` owners can publish dates. Nobody can request their
+own palco. A social account is required at the first rent request (not at
+signup) so owners can vet renters; the request dialog asks for one inline.
+
+Approval is a manual command, run locally or against a Neon branch (never
+against production unless asked), using the same `PALCOS_DATABASE_URL` as
+the app:
+
+```powershell
+uv run python scripts/approve_owner.py <email>              # verified
+uv run python scripts/approve_owner.py <email> --reject     # rejected
+uv run python scripts/approve_owner.py <email> --show       # inspect
+```
+
+The status is read from the database on every request, so a decision takes
+effect on the user's next click. See `docs/adr/0001-single-account-model.md`
+for why and `GLOSSARY.md` for the vocabulary.
+
 ## Owner demo accounts
 
-Three seeded owner accounts exist for testing (one per stadium). Passwords
+Three seeded demo owners exist for testing (one per stadium), each a regular
+account with an already-`verified` owner profile. Passwords
 aren't listed here since this repo is public — ask Javier for the shared
 demo password.
 
@@ -112,13 +149,13 @@ both local dev and the live deployment.
   destination afterward instead of a generic page.
 - **7-day persistent login sessions** — previously the session cookie
   expired as soon as the browser closed.
-- **Owners can rent too** — an owner account can submit rent requests for
+- **Owners can rent too** — any account can submit rent requests for
   any box they don't own, and go through the full renter lifecycle (pay,
-  get instructions, leave a survey) at `/mis-reservas`, same as a plain
-  renter. Requesting your own box is blocked with a clear error, both in
-  the UI (`Explore.tsx`, before the dialog even opens) and server-side
-  (`create_rent_request` — the authoritative check). A renter still can't
-  become an owner without a separate account (see "Next steps").
+  get instructions, leave a survey) at `/mis-reservas`. Requesting your
+  own box is blocked with a clear error, both in the UI (`Explore.tsx`,
+  before the dialog even opens) and server-side (`create_rent_request` —
+  the authoritative check). Since the single account model, a renter
+  becomes an owner on the same account (see "Single account model").
 
 ## Tech stack
 
@@ -196,8 +233,8 @@ delete the seeded rows directly).
 
 - `models.py` — the core classes from the roadmap's "Data Structure
   definitions" (`PrivateBox` with `add_listing()` / `remove_listing()`,
-  `Stadium`, `User` → `Owner` / `Renter`), now persisted as SQLAlchemy
-  models. Passwords are hashed with werkzeug.
+  `Stadium`, `User` with an optional `OwnerProfile`), now persisted as
+  SQLAlchemy models. Passwords are hashed with werkzeug.
 - `db.py` — SQLAlchemy plumbing. Defaults to SQLite (`palcos.db`); set
   `PALCOS_DATABASE_URL` for Postgres in production. Schema is managed by
   Alembic (`migrations/`): on startup the app upgrades the database to the
@@ -208,9 +245,10 @@ delete the seeded rows directly).
   renter actions (`create_rent_request`, `submit_payment`,
   `get_instructions`, `post_visit_survey`), system actions
   (`process_rent_request`, `accept_booking`, `reject_booking`,
-  `process_payment`, `available_boxes`), owner actions
-  (`create_owner_account`, `create_private_box`, `add_listing`,
-  `remove_listing`), and the renter feed (`suggest_stadium`,
+  `process_payment`, `available_boxes`), accounts (`create_account`,
+  `ensure_owner_profile`, `set_owner_status`), owner actions
+  (`create_private_box`, `add_listing`, `remove_listing`), and the renter
+  feed (`suggest_stadium`,
   `filter_by_location`, `filter_by_stadium`, `show_best_deals`).
 - `auth.py` — session-based auth + onboarding: signup (Screen 1), emailed
   OTP confirmation (Screen 2, via `notifications.py`, sent inline rather
@@ -223,24 +261,28 @@ delete the seeded rows directly).
 - `runner.py` — standalone job that drives the notification/deadline
   pipeline; decoupled from the web process on purpose (see "Tech stack").
 - `app.py` — the Flask REST API over the engine, plus the SPA catch-all
-  that serves `frontend/dist`. Owner/renter identity is derived from the
-  session (`/api/my/...` routes); ownership is enforced server-side (you
-  can only manage your own boxes/requests).
+  that serves `frontend/dist`. Identity is derived from the session
+  (`/api/my/...` routes); the owner capability (`owner_required`,
+  `verified_owner_required` in `auth.py`) and ownership are enforced
+  server-side (you can only manage your own boxes/requests).
+- `scripts/approve_owner.py` — manual owner review (see "Single account
+  model").
 - `Dockerfile` / `render.yaml` — production deployment: a multi-stage Docker
   build (Node builds the SPA, Python serves everything) shared by both the
   web service and the cron job.
 - `frontend/` — the React + Tailwind SPA (TypeScript, Vite, wouter,
   TanStack Query, shadcn/Radix components). Routes: `/` landing (live
   best-deals grid), `/explorar` catalog + request dialog, `/acceso`
-  login/signup, `/confirmar` OTP confirmation, `/preferencias` renter
-  onboarding, `/mis-reservas` renter lifecycle, `/bienvenida` owner
-  onboarding, `/mis-palcos` owner dashboard (boxes + earnings),
-  `/solicitudes` owner's incoming requests.
+  login/signup, `/confirmar` OTP confirmation, `/preferencias` renting
+  preferences, `/mis-reservas` renter lifecycle, `/publicar` start owner
+  onboarding, `/bienvenida` owner onboarding, `/mis-palcos` owner
+  dashboard (boxes + earnings), `/solicitudes` owner's incoming requests.
 
 ## How it maps to the roadmap's screens
 
-- Screen 1 (create account) → `/acceso` (role choice; renters must link at
-  least one social account so owners can vet requests).
+- Screen 1 (create account) → `/acceso` (name, email, password, city — no
+  account type; a social account is asked for at the first rent request so
+  owners can vet requests).
 - Screen 2 (confirm account) → `/confirmar` (OTP input). The code is
   emailed via Resend; without `RESEND_API_KEY` configured it falls back to
   being shown on screen and printed to the server log instead. Unconfirmed
