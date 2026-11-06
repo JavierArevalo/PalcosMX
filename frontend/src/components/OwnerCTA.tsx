@@ -33,8 +33,9 @@ export default function OwnerCTA() {
   const { user } = useAuth();
   const [, navigate] = useLocation();
 
-  // Owners land on their dashboard; everyone else starts at signup (owner role preselected).
-  const handlePublish = () => navigate(user?.role === "owner" ? "/mis-palcos" : "/acceso?role=owner");
+  // Owners land on their dashboard; everyone else starts owner onboarding
+  // at /publicar (guests sign up first and are brought back there).
+  const handlePublish = () => navigate(user?.owner ? "/mis-palcos" : "/publicar");
 
   return (
     <section id="owners" className="relative py-24 lg:py-32 overflow-hidden bg-[oklch(0.09_0.005_260)]">

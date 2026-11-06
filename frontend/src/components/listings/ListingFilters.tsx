@@ -34,7 +34,8 @@ export default function ListingFilters({
   onChange: (next: FilterState) => void;
 }) {
   const { user } = useAuth();
-  const isRenter = user?.role === "renter";
+  // Personalized feeds need an account (preferences/location) — any account.
+  const isRenter = !!user;
 
   const { data: stadiums } = useQuery({
     queryKey: ["stadiums"],

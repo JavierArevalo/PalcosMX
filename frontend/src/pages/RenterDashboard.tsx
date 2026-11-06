@@ -128,11 +128,9 @@ export default function RenterDashboard() {
     queryFn: () => api<RentRequest[]>("/api/my/requests"),
   });
 
-  // Preferences drive the "Sugeridos"/"Cerca de mí" feed personalization,
-  // which is renter-only for now — owners can rent, but don't get a
-  // preferences form they couldn't actually save (PUT /api/my/preferences
-  // stays role-gated to renter).
-  const showPreferences = user?.role === "renter";
+  // Preferences drive the "Sugeridos"/"Cerca de mí" feed personalization;
+  // every account can rent, so every account has them.
+  const showPreferences = !!user;
 
   return (
     <AppShell>

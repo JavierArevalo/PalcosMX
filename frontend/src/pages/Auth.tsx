@@ -1,13 +1,14 @@
 /**
- * /acceso — Screen 1: log in or create an account (owner or renter).
- * Renters must link at least one social handle so owners can vet them.
+ * /acceso — Screen 1: log in or create an account. One kind of account
+ * for everyone: anyone can rent, and owning suites is added later through
+ * "Publica tu palco" (/publicar). A social handle is asked for at the
+ * first rent request, not here, so signup stays short.
  */
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useLocation, useSearch } from "wouter";
 import { toast } from "sonner";
-import { Building2, KeyRound } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import { useAuth } from "@/contexts/AuthContext";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -28,26 +29,18 @@ const loginSchema = z.object({
 });
 type LoginValues = z.infer<typeof loginSchema>;
 
-const signupSchema = z
-  .object({
-    role: z.enum(["renter", "owner"]),
-    name: z.string().min(1, "Ingresa tu nombre completo"),
-    email: z.string().email("Correo inválido"),
-    password: z.string().min(2, "Contraseña demasiado corta"),
-    location: z.string().optional(),
-    social_platform: z.enum(["instagram", "linkedin", "x"]),
-    social_handle: z.string().optional(),
-  })
-  .superRefine((data, ctx) => {
-    if (data.role === "renter" && !data.social_handle?.trim()) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["social_handle"],
-        message: "Los arrendatarios deben vincular al menos una red social",
-      });
-    }
-  });
+const signupSchema = z.object({
+  name: z.string().min(1, "Ingresa tu nombre completo"),
+  email: z.string().email("Correo inválido"),
+  password: z.string().min(2, "Contraseña demasiado corta"),
+  location: z.string().optional(),
+});
 type SignupValues = z.infer<typeof signupSchema>;
+
+/** Where to land after logging in when no `next` was requested. */
+function homeFor(me: { owner: unknown }): string {
+  return me.owner ? "/mis-palcos" : "/explorar";
+}
 
 // ---------------------------------------------------------------------------
 // Shared field wrapper
@@ -82,7 +75,7 @@ function LoginForm({ next }: { next?: string | null }) {
     try {
       const me = await login(values.email, values.password);
       toast.success(`¡Bienvenido de vuelta, ${me.name.split(" ")[0]}!`);
-      navigate(next || (me.role === "owner" ? "/mis-palcos" : "/explorar"));
+      navigate(next || homeFor(me));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo iniciar sesión");
     }
@@ -107,63 +100,29 @@ function LoginForm({ next }: { next?: string | null }) {
 // Signup
 // ---------------------------------------------------------------------------
 
-function SignupForm({ defaultRole = "renter" }: { defaultRole?: "renter" | "owner" }) {
+function SignupForm({ next }: { next?: string | null }) {
   const { signup } = useAuth();
   const [, navigate] = useLocation();
-  const form = useForm<SignupValues>({
-    resolver: zodResolver(signupSchema),
-    defaultValues: { role: defaultRole, social_platform: "instagram" },
-  });
-  const role = form.watch("role");
+  const form = useForm<SignupValues>({ resolver: zodResolver(signupSchema) });
 
   const onSubmit = async (values: SignupValues) => {
     try {
-      const social: Record<string, string> = {};
-      if (values.social_handle?.trim()) social[values.social_platform] = values.social_handle.trim();
       await signup({
-        role: values.role,
         name: values.name,
         email: values.email,
         password: values.password,
         location: values.location || "",
-        social_media: social,
       });
       toast.success("Cuenta creada. Revisa tu código de confirmación.");
-      navigate("/confirmar");
+      // Keep the original intent (e.g. /publicar) through confirmation.
+      navigate(next ? `/confirmar?next=${encodeURIComponent(next)}` : "/confirmar");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo crear la cuenta");
     }
   };
 
-  const roleCard = (value: "renter" | "owner", icon: React.ReactNode, title: string, desc: string) => (
-    <button
-      type="button"
-      onClick={() => form.setValue("role", value)}
-      className={`flex-1 rounded-md border p-4 text-left transition-all ${
-        role === value
-          ? "border-[oklch(0.72_0.12_75)] bg-[oklch(0.72_0.12_75/10%)]"
-          : "border-white/10 hover:border-white/25"
-      }`}
-    >
-      <div className="flex items-center gap-2 mb-1 text-[oklch(0.72_0.12_75)]">
-        {icon}
-        <span className="text-sm font-semibold text-white" style={outfit}>
-          {title}
-        </span>
-      </div>
-      <p className="text-xs text-[oklch(0.58_0.010_260)]" style={outfit}>
-        {desc}
-      </p>
-    </button>
-  );
-
   return (
     <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
-      <div className="flex flex-col sm:flex-row gap-3">
-        {roleCard("renter", <KeyRound size={15} />, "Quiero rentar", "Busco palcos para eventos")}
-        {roleCard("owner", <Building2 size={15} />, "Tengo un palco", "Quiero publicarlo y generar ingresos")}
-      </div>
-
       <Field label="Nombre completo" error={form.formState.errors.name?.message}>
         <Input placeholder="Tu nombre" autoComplete="name" {...form.register("name")} />
       </Field>
@@ -178,27 +137,8 @@ function SignupForm({ defaultRole = "renter" }: { defaultRole?: "renter" | "owne
       <Field label="Ciudad (opcional)">
         <Input placeholder="p. ej. Monterrey" {...form.register("location")} />
       </Field>
-
-      <div className="grid grid-cols-[auto_1fr] gap-3 items-end">
-        <Field label="Red social">
-          <select
-            {...form.register("social_platform")}
-            className="h-9 rounded-md border border-input bg-transparent px-3 text-sm text-white [&>option]:bg-[oklch(0.13_0.007_260)]"
-            style={outfit}
-          >
-            <option value="instagram">Instagram</option>
-            <option value="linkedin">LinkedIn</option>
-            <option value="x">X</option>
-          </select>
-        </Field>
-        <Field label="Usuario / handle" error={form.formState.errors.social_handle?.message}>
-          <Input placeholder="@tuusuario" {...form.register("social_handle")} />
-        </Field>
-      </div>
       <p className="text-xs text-[oklch(0.50_0.008_260)] -mt-2" style={outfit}>
-        {role === "renter"
-          ? "Obligatorio para arrendatarios — los propietarios lo usan para conocer a quién le rentan."
-          : "Opcional para propietarios."}
+        Con una sola cuenta puedes rentar palcos y, cuando quieras, publicar los tuyos.
       </p>
 
       <Button type="submit" disabled={form.formState.isSubmitting} className="btn-gold w-full py-5 rounded-sm text-sm">
@@ -215,8 +155,10 @@ function SignupForm({ defaultRole = "renter" }: { defaultRole?: "renter" | "owne
 export default function Auth() {
   const search = useSearch();
   const searchParams = new URLSearchParams(search);
-  const preselectOwner = searchParams.get("role") === "owner";
   const next = searchParams.get("next");
+  // Arriving with an intent (e.g. "Publica tu palco" → next=/publicar)
+  // usually means a new user, so open the signup tab.
+  const preferSignup = next === "/publicar";
 
   return (
     <AppShell>
@@ -235,7 +177,7 @@ export default function Auth() {
         </div>
 
         <div className="bg-[oklch(0.13_0.007_260)] border border-white/6 rounded-lg p-6 sm:p-8">
-          <Tabs defaultValue={preselectOwner ? "signup" : "login"}>
+          <Tabs defaultValue={preferSignup ? "signup" : "login"}>
             <TabsList className="w-full mb-6">
               <TabsTrigger value="login" className="flex-1" style={outfit}>
                 Iniciar Sesión
@@ -248,7 +190,7 @@ export default function Auth() {
               <LoginForm next={next} />
             </TabsContent>
             <TabsContent value="signup">
-              <SignupForm defaultRole={preselectOwner ? "owner" : "renter"} />
+              <SignupForm next={next} />
             </TabsContent>
           </Tabs>
         </div>

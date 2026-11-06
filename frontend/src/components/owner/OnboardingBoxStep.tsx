@@ -9,6 +9,7 @@ import { z } from "zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, post, type Stadium, type Box } from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -28,6 +29,8 @@ type BoxValues = z.infer<typeof boxSchema>;
 
 export default function OnboardingBoxStep({ onCreated }: { onCreated: (box: Box) => void }) {
   const queryClient = useQueryClient();
+  // Creating the first suite moves a draft owner profile to pending.
+  const { refresh } = useAuth();
   const { data: stadiums } = useQuery({
     queryKey: ["stadiums"],
     queryFn: () => api<Stadium[]>("/api/stadiums"),
@@ -43,6 +46,7 @@ export default function OnboardingBoxStep({ onCreated }: { onCreated: (box: Box)
       const box = await post<Box>("/api/my/boxes", { ...values, capacity: Number(values.capacity) });
       toast.success("Palco registrado.");
       queryClient.invalidateQueries({ queryKey: ["myBoxes"] });
+      void refresh();
       onCreated(box);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo registrar el palco");

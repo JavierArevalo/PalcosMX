@@ -118,7 +118,7 @@ export default function Explore() {
         accent="Disponibles"
         subtitle={
           user
-            ? `Explorando como ${user.name.split(" ")[0]} (${user.role === "owner" ? "propietario" : "arrendatario"})`
+            ? `Explorando como ${user.name.split(" ")[0]}`
             : "Explorando como invitado — inicia sesión para solicitar una suite."
         }
       />

@@ -11,6 +11,7 @@ import OnboardingInfoStep from "@/components/owner/OnboardingInfoStep";
 import OnboardingBoxStep from "@/components/owner/OnboardingBoxStep";
 import OnboardingAvailabilityStep from "@/components/owner/OnboardingAvailabilityStep";
 import OnboardingChoiceStep from "@/components/owner/OnboardingChoiceStep";
+import OwnerStatusBanner from "@/components/owner/OwnerStatusBanner";
 import type { Box } from "@/lib/api";
 
 const outfit = { fontFamily: "'Outfit', sans-serif" } as const;
@@ -63,6 +64,8 @@ export default function OwnerOnboarding() {
             {meta.subtitle}
           </p>
         </div>
+
+        {step === "availability" && <OwnerStatusBanner className="mb-6" />}
 
         <div className="bg-[oklch(0.13_0.007_260)] border border-white/6 rounded-lg p-6 sm:p-8">
           {step === "box" && (

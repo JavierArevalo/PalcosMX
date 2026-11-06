@@ -1,11 +1,14 @@
 /**
  * Palcos Navbar — Cinematic Dark Luxury
  * Transparent on top, blurs to dark on scroll (or always solid on app pages).
- * Auth-aware: guests get login/CTA, users get role links + account menu.
+ * Auth-aware: guests get login/CTA, users get their links + account menu.
+ * Accounts with an owner profile switch between "Modo propietario" (their
+ * suites and requests) and "Modo renta" (exploring and reserving). The mode
+ * is just the current route — nothing is stored.
  */
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Menu, X, ChevronDown, LogOut, Settings } from "lucide-react";
+import { Menu, X, ChevronDown, LogOut, Settings, ArrowLeftRight } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { toast } from "sonner";
 import { HashLink } from "@/components/HashLink";
@@ -26,11 +29,20 @@ const publicLinks = [
 
 const outfit = { fontFamily: "'Outfit', sans-serif" } as const;
 
+const OWNER_ROUTES = ["/mis-palcos", "/solicitudes", "/bienvenida"];
+
+const OWNER_STATUS_LABEL: Record<string, string> = {
+  draft: "Propietario · registro pendiente",
+  pending: "Propietario · perfil en revisión",
+  verified: "Propietario verificado",
+  rejected: "Propietario · perfil rechazado",
+};
+
 export default function Navbar({ solid = false }: { solid?: boolean }) {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const { user, logout } = useAuth();
-  const [, navigate] = useLocation();
+  const [location, navigate] = useLocation();
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 40);
@@ -39,13 +51,20 @@ export default function Navbar({ solid = false }: { solid?: boolean }) {
   }, []);
 
   // Everyone gets a link to their rental history — owners can rent too
-  // (just not their own boxes), on top of whatever owner-only links follow.
+  // (just not their own suites), on top of whatever owner links follow.
   const reservationLink = user ? { label: "Mis Reservas", href: "/mis-reservas" } : null;
-  const isOwner = user?.role === "owner";
+  const isOwner = !!user?.owner;
+  const inOwnerMode = OWNER_ROUTES.some((r) => location.startsWith(r));
+  // Owners toggle areas; the mode is derived from the route, never stored.
+  const modeSwitch = isOwner
+    ? inOwnerMode
+      ? { label: "Modo renta", href: "/explorar" }
+      : { label: "Modo propietario", href: "/mis-palcos" }
+    : null;
 
-  // Not an owner yet: send them to signup with the owner role preselected.
-  // Already an owner: straight to their dashboard.
-  const handleOwnerEntry = () => navigate(isOwner ? "/mis-palcos" : "/acceso?role=owner");
+  // Not an owner yet: /publicar starts owner onboarding (guests are asked
+  // to sign up first and come back). Already an owner: their dashboard.
+  const handleOwnerEntry = () => navigate(isOwner ? "/mis-palcos" : "/publicar");
 
   const handleLogout = async () => {
     try {
@@ -107,7 +126,7 @@ export default function Navbar({ solid = false }: { solid?: boolean }) {
                   {reservationLink.label}
                 </Link>
               )}
-              {isOwner ? (
+              {isOwner && inOwnerMode && (
                 <>
                   <Link
                     href="/mis-palcos"
@@ -124,13 +143,22 @@ export default function Navbar({ solid = false }: { solid?: boolean }) {
                     Solicitudes
                   </Link>
                 </>
+              )}
+              {modeSwitch ? (
+                <Link
+                  href={modeSwitch.href}
+                  className="flex items-center gap-1.5 text-sm font-medium text-[oklch(0.72_0.12_75)] hover:text-white transition-colors duration-200 tracking-wide border border-[oklch(0.72_0.12_75/40%)] rounded-sm px-3 py-1.5"
+                  style={outfit}
+                >
+                  <ArrowLeftRight size={13} /> {modeSwitch.label}
+                </Link>
               ) : (
                 <button
                   onClick={handleOwnerEntry}
                   className="text-sm font-medium text-[oklch(0.82_0.10_80)] hover:text-white transition-colors duration-200 tracking-wide"
                   style={outfit}
                 >
-                  Para Propietarios
+                  {user ? "Publica tu palco" : "Para Propietarios"}
                 </button>
               )}
             </div>
@@ -168,7 +196,13 @@ export default function Navbar({ solid = false }: { solid?: boolean }) {
                     <DropdownMenuLabel style={outfit}>
                       <div className="text-sm">{user.name}</div>
                       <div className="text-xs text-muted-foreground font-normal">
-                        {user.email} · {user.role === "owner" ? "Propietario" : "Arrendatario"}
+                        {user.email}
+                        {user.owner && (
+                          <>
+                            <br />
+                            {OWNER_STATUS_LABEL[user.owner.status] ?? "Propietario"}
+                          </>
+                        )}
                       </div>
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator />
@@ -177,11 +211,9 @@ export default function Navbar({ solid = false }: { solid?: boolean }) {
                         Confirmar cuenta
                       </DropdownMenuItem>
                     )}
-                    {user.role === "renter" && (
-                      <DropdownMenuItem onClick={() => navigate("/preferencias")} style={outfit}>
-                        <Settings size={14} /> Preferencias
-                      </DropdownMenuItem>
-                    )}
+                    <DropdownMenuItem onClick={() => navigate("/preferencias")} style={outfit}>
+                      <Settings size={14} /> Preferencias
+                    </DropdownMenuItem>
                     <DropdownMenuItem onClick={handleLogout} style={outfit}>
                       <LogOut size={14} /> Cerrar sesión
                     </DropdownMenuItem>
@@ -234,7 +266,7 @@ export default function Navbar({ solid = false }: { solid?: boolean }) {
                   {reservationLink.label}
                 </Link>
               )}
-              {isOwner ? (
+              {isOwner && inOwnerMode && (
                 <>
                   <Link
                     href="/mis-palcos"
@@ -253,6 +285,16 @@ export default function Navbar({ solid = false }: { solid?: boolean }) {
                     Solicitudes
                   </Link>
                 </>
+              )}
+              {modeSwitch ? (
+                <Link
+                  href={modeSwitch.href}
+                  onClick={() => setMobileOpen(false)}
+                  className="flex items-center gap-2 text-base font-medium text-[oklch(0.72_0.12_75)] py-2 border-b border-white/5"
+                  style={outfit}
+                >
+                  <ArrowLeftRight size={15} /> {modeSwitch.label}
+                </Link>
               ) : (
                 <button
                   onClick={() => {
@@ -262,7 +304,7 @@ export default function Navbar({ solid = false }: { solid?: boolean }) {
                   className="text-left text-base font-medium text-[oklch(0.82_0.10_80)] py-2 border-b border-white/5"
                   style={outfit}
                 >
-                  Para Propietarios
+                  {user ? "Publica tu palco" : "Para Propietarios"}
                 </button>
               )}
               {!user ? (
