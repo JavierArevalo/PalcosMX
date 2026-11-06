@@ -46,7 +46,18 @@ load_dotenv()  # same local-dev convenience as db.py; harmless if already loaded
 
 stripe.api_key = os.environ.get("STRIPE_SECRET_KEY", "")
 WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
-APP_BASE_URL = os.environ.get("APP_BASE_URL", "http://localhost:5050").rstrip("/")
+
+
+def _base_url() -> str:
+    """Where Stripe sends the renter back. On a Vercel preview the branch
+    URL wins over APP_BASE_URL, which points at the live site; otherwise
+    the checkout would return to production."""
+    if os.environ.get("VERCEL_ENV") == "preview" and os.environ.get("VERCEL_BRANCH_URL"):
+        return "https://" + os.environ["VERCEL_BRANCH_URL"]
+    return os.environ.get("APP_BASE_URL", "http://localhost:5050").rstrip("/")
+
+
+APP_BASE_URL = _base_url()
 
 CURRENCY = "mxn"
 
