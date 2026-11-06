@@ -42,6 +42,8 @@ from typing import Optional
 import stripe
 from dotenv import load_dotenv
 
+import security
+
 load_dotenv()  # same local-dev convenience as db.py; harmless if already loaded
 
 stripe.api_key = os.environ.get("STRIPE_SECRET_KEY", "")
@@ -76,6 +78,13 @@ def is_configured() -> bool:
     return bool(stripe.api_key)
 
 
+def require_real_payments() -> None:
+    """Simulated payments are for development. In production, an unconfigured
+    Stripe must stop the payment, not mark a booking paid for free."""
+    if not is_configured() and security.is_production():
+        raise PaymentError("Los pagos con tarjeta aún no están disponibles.")
+
+
 def money(x: float) -> float:
     return round(float(x) + 1e-9, 2)
 
@@ -86,6 +95,12 @@ def _cents(amount: float) -> int:
 
 def now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
+
+
+def today() -> str:
+    """Today's date in Central Mexico (UTC-6), as listings store it."""
+    mexico = datetime.timezone(datetime.timedelta(hours=-6))
+    return now().astimezone(mexico).date().isoformat()
 
 
 def event_start(date_str: str) -> datetime.datetime:
@@ -171,6 +186,7 @@ def start_checkout(rent_request, renter, box, stadium_name: str, amount: float, 
     customer so later charges (balance, deposit hold) can run off-session.
     Returns {"url", "checkout_session_id", "customer_id"}; url is None when
     simulated (the caller then treats the charge as done)."""
+    require_real_payments()
     customer_id = customer_id_for(renter)
     if not is_configured():
         return {"url": None, "checkout_session_id": _sim_id("cs"), "customer_id": customer_id}
@@ -210,6 +226,7 @@ def confirm_checkout(checkout_session_id: str, rent_request) -> Optional[dict]:
     """Verify a session with Stripe. Returns {"intent_id", "amount",
     "payment_method_id", "customer_id"} once paid, or None if not yet.
     `amount` is None when simulated (the caller knows what was due)."""
+    require_real_payments()
     if not is_configured():
         return {"intent_id": _sim_id("pi"), "amount": None, "payment_method_id": _sim_id("pm"),
                 "customer_id": (rent_request.payment or {}).get("customer_id")}
@@ -236,6 +253,7 @@ def charge_saved_card(customer_id: str, payment_method_id: str, amount: float,
                       description: str, request_id: str, kind: str) -> dict:
     """Charge the saved card off-session (the balance). Returns
     {"intent_id", "status"}; status is 'succeeded' or a failure code."""
+    require_real_payments()
     if not is_configured():
         return {"intent_id": _sim_id("pi"), "status": "succeeded"}
     try:

@@ -8,6 +8,9 @@ _tmp = tempfile.mkdtemp(prefix="palcos-tests-")
 os.environ["PALCOS_DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
 os.environ["PALCOS_SEED_PASSWORD"] = "seed-password-for-tests"
 os.environ["RESEND_API_KEY"] = ""
+# Tests never reach Stripe, even with a key in a local .env.
+os.environ["STRIPE_SECRET_KEY"] = ""
+os.environ["STRIPE_WEBHOOK_SECRET"] = ""
 for name in ("VERCEL", "VERCEL_ENV", "PALCOS_ENV"):
     os.environ.pop(name, None)
 
