@@ -22,6 +22,7 @@ from models import Stadium, RentRequest
 from booking_engine import BookingEngine, MissingSocialMedia, StrandedPayment
 import payments
 import auth
+import runner
 import security
 from auth import (current_user, login_required, confirmed_required,
                   owner_required, verified_owner_required)
@@ -556,6 +557,21 @@ def api_claim_deposit(request_id):
         return jsonify(request_to_json(engine.claim_deposit(r.id, float(d["amount"]), d.get("reason", ""))))
     except (KeyError, ValueError) as e:
         return err(e)
+
+
+@app.get("/api/cron/run")
+def api_cron_run():
+    """One runner pass, for Vercel Cron (see vercel.json). Vercel sends
+    `Authorization: Bearer <CRON_SECRET>`; anything else is refused, and a
+    deployment without CRON_SECRET refuses too rather than run unguarded.
+    Hobby plans run crons once a day, which the money rules tolerate: every
+    deadline has days of slack, not hours."""
+    secret = os.environ.get("CRON_SECRET", "")
+    if not secret:
+        return jsonify({"error": "CRON_SECRET is not configured"}), 503
+    if request.headers.get("Authorization", "") != f"Bearer {secret}":
+        return jsonify({"error": "Unauthorized"}), 401
+    return jsonify(runner.run_once())
 
 
 @app.post("/api/stripe/webhook")
