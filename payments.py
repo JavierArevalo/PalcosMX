@@ -30,6 +30,9 @@ import os
 from typing import Optional
 
 import stripe
+from dotenv import load_dotenv
+
+load_dotenv()  # same local-dev convenience as db.py; harmless if already loaded
 
 stripe.api_key = os.environ.get("STRIPE_SECRET_KEY", "")
 WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
@@ -101,7 +104,9 @@ def confirm_checkout(checkout_session_id: str, rent_request) -> Optional[dict]:
     except stripe.StripeError as e:
         raise PaymentError(f"No se pudo verificar el pago: {e.user_message or e}") from e
 
-    if session.metadata.get("request_id") != rent_request.id:
+    # StripeObject supports [] and `in`, not dict.get().
+    meta = session.metadata or {}
+    if ("request_id" not in meta) or meta["request_id"] != rent_request.id:
         raise PaymentError("La sesión de pago no corresponde a esta solicitud.")
     if session.payment_status != "paid":
         return None

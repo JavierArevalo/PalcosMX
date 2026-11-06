@@ -525,7 +525,8 @@ def api_stripe_webhook():
         return err(e, 400)
     if event["type"] == "checkout.session.completed":
         session = event["data"]["object"]
-        request_id = (session.get("metadata") or {}).get("request_id")
+        meta = session["metadata"] or {}
+        request_id = meta["request_id"] if "request_id" in meta else None
         if request_id:
             try:
                 engine.confirm_checkout(request_id, session["id"])
