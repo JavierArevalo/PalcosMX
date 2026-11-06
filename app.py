@@ -553,9 +553,28 @@ def api_claim_deposit(request_id):
     if error:
         return error
     d = request.json or {}
+    evidence = d.get("evidence")
+    if isinstance(evidence, str):
+        evidence = [line for line in evidence.splitlines()]
     try:
-        return jsonify(request_to_json(engine.claim_deposit(r.id, float(d["amount"]), d.get("reason", ""))))
+        return jsonify(request_to_json(engine.claim_deposit(
+            r.id, float(d["amount"]), d.get("reason", ""), evidence if isinstance(evidence, list) else [])))
     except (KeyError, ValueError) as e:
+        return err(e)
+
+
+@app.post("/api/requests/<request_id>/deposit/claim/respond")
+@login_required
+@confirmed_required
+def api_respond_deposit_claim(request_id):
+    """The renter answers a deposit claim; flags it for manual review."""
+    r, error = _renters_request_or_error(request_id)
+    if error:
+        return error
+    d = request.json or {}
+    try:
+        return jsonify(request_to_json(engine.respond_to_deposit_claim(r.id, d.get("message", ""))))
+    except ValueError as e:
         return err(e)
 
 
@@ -583,6 +602,8 @@ def api_stripe_webhook():
         event = payments.parse_webhook(request.get_data(), request.headers.get("Stripe-Signature", ""))
     except ValueError as e:
         return err(e, 400)
+    if event["type"] in ("charge.dispute.created", "charge.dispute.updated", "charge.dispute.closed"):
+        engine.record_dispute(event)
     if event["type"] == "checkout.session.completed":
         session = event["data"]["object"]
         meta = session["metadata"] or {}

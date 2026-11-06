@@ -200,6 +200,10 @@ export interface PaymentRecord {
     status: "pending" | "authorized" | "released" | "captured" | "failed" | "not_required" | string;
     captured_amount?: number;
     claim_reason?: string;
+    claim_evidence?: string[];
+    claim_status?: "open" | "disputed" | string;
+    respond_by?: string;
+    renter_response?: string;
   };
   cancellation?: { by: "renter" | "owner" | "system"; rule: string; reason: string; at: string };
   paid_at?: string;

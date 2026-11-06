@@ -224,6 +224,8 @@ def send_booking_cancelled_email(renter, owner, box, rent_request, outcome: dict
 
 
 def send_deposit_claimed_email(renter, box, rent_request, amount: float, reason: str) -> None:
+    deposit = (rent_request.payment or {}).get("deposit") or {}
+    evidence = "".join(f"<li>{e}</li>" for e in deposit.get("claim_evidence", []))
     _send(
         renter.email,
         f"Cargo al depósito en garantía — {rent_request.date}",
@@ -232,8 +234,44 @@ def send_deposit_claimed_email(renter, box, rent_request, amount: float, reason:
         f"<strong>{_mxn(amount)}</strong> del depósito en garantía de tu visita del "
         f"<strong>{rent_request.date}</strong>.</p>"
         f"<p>Motivo: {reason}</p>"
-        f"<p>El resto del depósito, si lo hay, queda liberado. Responde a este correo si no estás de acuerdo.</p>",
+        f"<p>Evidencia:</p><ul>{evidence}</ul>"
+        f"<p>El resto del depósito, si lo hay, queda liberado. Si no estás de acuerdo, "
+        f'<a href="{APP_BASE_URL}/mis-reservas">responde desde Mis Reservas</a> antes del '
+        f"<strong>{_when(deposit.get('respond_by'))}</strong> y lo revisaremos.</p>",
     )
+
+
+def send_deposit_claim_disputed_email(owner, renter, box, rent_request, message: str) -> None:
+    deposit = (rent_request.payment or {}).get("deposit") or {}
+    body = (f"<p>{renter.name} no está de acuerdo con la reclamación de {_mxn(deposit.get('captured_amount'))} "
+            f"del depósito por el palco ({box.location_in_stadium or box.id}) el <strong>{rent_request.date}</strong>.</p>"
+            f"<p>Respuesta del arrendatario: &ldquo;{message}&rdquo;</p>"
+            f"<p>Motivo original: {deposit.get('claim_reason')}</p>"
+            f"<p>Reserva {rent_request.id}. PalcosMX revisará ambas versiones y decidirá el reembolso.</p>")
+    _send(owner.email, f"Respuesta a tu reclamación de depósito — {rent_request.date}",
+          f"<p>Hola {owner.name},</p>{body}")
+    _admin(f"Reclamación de depósito disputada — reserva {rent_request.id}", body)
+
+
+def send_dispute_alert_email(rent_request, dispute: dict) -> None:
+    """A cardholder disputed a charge with their bank: the platform must
+    answer in Stripe within the deadline, so alert it loudly."""
+    _admin(
+        f"Contracargo en Stripe — reserva {rent_request.id}",
+        f"<p>Un cliente disputó un cargo de <strong>{_mxn(dispute['amount'])}</strong> "
+        f"(motivo: {dispute.get('reason')}) sobre la reserva {rent_request.id} del "
+        f"<strong>{rent_request.date}</strong>. Pago {dispute['intent_id']}, disputa {dispute['id']}.</p>"
+        f"<p>Responde con evidencia desde el panel de Stripe antes de la fecha límite. "
+        f"El pago al propietario queda congelado hasta que se resuelva.</p>",
+    )
+
+
+def _admin(subject: str, html: str) -> None:
+    import payments
+    if not payments.ADMIN_EMAIL:
+        print(f"[palcos] (no PALCOS_ADMIN_EMAIL) {subject}")
+        return
+    _send(payments.ADMIN_EMAIL, subject, html)
 
 
 def send_stranded_payment_refunded_email(renter, box, rent_request, amount: float, reason: str) -> None:

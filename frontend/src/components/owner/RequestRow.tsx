@@ -68,6 +68,7 @@ export default function RequestRow({ request, box }: { request: BoxRequest; box:
   const [claimOpen, setClaimOpen] = useState(false);
   const [claimAmount, setClaimAmount] = useState("");
   const [claimReason, setClaimReason] = useState("");
+  const [claimEvidence, setClaimEvidence] = useState("");
 
   const act = async (fn: () => Promise<unknown>, ok: string, close: () => void) => {
     setBusy(true);
@@ -85,7 +86,7 @@ export default function RequestRow({ request, box }: { request: BoxRequest; box:
   const cancelBooking = () =>
     act(() => post(`/api/requests/${request.request_id}/cancel`, { reason: reason.trim() }), "Reserva cancelada; el arrendatario recibe el reembolso completo.", () => setCancelOpen(false));
   const claimDeposit = () =>
-    act(() => post(`/api/requests/${request.request_id}/deposit/claim`, { amount: Number(claimAmount), reason: claimReason.trim() }), "Reclamación registrada.", () => setClaimOpen(false));
+    act(() => post(`/api/requests/${request.request_id}/deposit/claim`, { amount: Number(claimAmount), reason: claimReason.trim(), evidence: claimEvidence }), "Reclamación registrada.", () => setClaimOpen(false));
 
   const paidLike = request.status === "reserved" || request.status === "paid";
   const eventPassed = request.date <= new Date().toISOString().slice(0, 10);
@@ -197,7 +198,7 @@ export default function RequestRow({ request, box }: { request: BoxRequest; box:
         open={claimOpen}
         onOpenChange={setClaimOpen}
         title="Reclamar depósito en garantía"
-        description={<>{request.renter_name} · {formatDate(request.date)}. Indica cuánto del depósito (20% del precio) retienes y por qué; el arrendatario recibirá el motivo por correo y el resto se libera.</>}
+        description={<>{request.renter_name} · {formatDate(request.date)}. Indica cuánto del depósito (20% del precio) retienes, por qué, y adjunta evidencia (enlaces a fotos, uno por línea, o una descripción). El arrendatario la recibirá y tendrá 72 horas para responder.</>}
         confirmLabel="Reclamar"
         busyLabel="Reclamando..."
         busy={busy}
@@ -206,6 +207,7 @@ export default function RequestRow({ request, box }: { request: BoxRequest; box:
         <div className="space-y-2">
           <Input type="number" min="1" step="0.01" placeholder="Monto (MXN)" value={claimAmount} onChange={(e) => setClaimAmount(e.target.value)} />
           <Textarea value={claimReason} onChange={(e) => setClaimReason(e.target.value)} placeholder="Motivo (daños, limpieza extra, etc.)" rows={2} style={outfit} />
+          <Textarea value={claimEvidence} onChange={(e) => setClaimEvidence(e.target.value)} placeholder="Evidencia: enlaces a fotos (uno por línea) o descripción de los daños" rows={3} style={outfit} />
         </div>
       </ConfirmDialog>
 

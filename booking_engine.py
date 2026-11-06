@@ -522,9 +522,14 @@ class BookingEngine:
         notifications.send_booking_cancelled_email(renter, owner, box, request, outcome, cancelled_by)
         return request
 
-    def claim_deposit(self, request_id: str, amount: float, reason: str) -> RentRequest:
+    def claim_deposit(self, request_id: str, amount: float, reason: str,
+                      evidence: Optional[list] = None) -> RentRequest:
         """Owner keeps part (or all) of the deposit for damages. Allowed
-        from the event date until the runner releases the hold."""
+        from the event date until the runner releases the hold. The claim
+        needs a reason and evidence (photo links or a description); the
+        hold is captured right away because it expires, and the renter
+        gets CLAIM_RESPONSE_HOURS to answer, which flags the claim for a
+        manual review (see respond_to_deposit_claim)."""
         request = self._get_request(request_id)
         pay = dict(request.payment or {})
         deposit = dict(pay.get("deposit") or {})
@@ -534,18 +539,88 @@ class BookingEngine:
             raise ValueError("El depósito solo se puede reclamar después del evento.")
         if not reason.strip():
             raise ValueError("Describe el motivo de la reclamación.")
+        evidence = [str(e).strip() for e in (evidence or []) if str(e).strip()]
+        if not evidence:
+            raise ValueError("Adjunta evidencia: enlaces a fotos o una descripción de los daños.")
         amount = payments.money(amount)
         if amount <= 0 or amount > deposit["amount"]:
             raise ValueError(f"El monto debe estar entre $1 y ${deposit['amount']:,.2f} MXN.")
         captured = payments.capture_deposit(deposit["intent_id"], amount)
-        deposit.update({"status": "captured", "captured_amount": captured, "claim_reason": reason.strip(),
-                        "claimed_at": payments.now().isoformat()})
+        now = payments.now()
+        deposit.update({
+            "status": "captured", "captured_amount": captured,
+            "claim_reason": reason.strip(), "claim_evidence": evidence,
+            "claimed_at": now.isoformat(),
+            "respond_by": (now + datetime.timedelta(hours=payments.CLAIM_RESPONSE_HOURS)).isoformat(),
+            "claim_status": "open",
+        })
         pay["deposit"] = deposit
         request.payment = pay
         db_session.flush()
         notifications.send_deposit_claimed_email(self._get_user(request.renter_id),
                                                  self._get_box(request.box_id), request, captured, reason)
         return request
+
+    def respond_to_deposit_claim(self, request_id: str, message: str) -> RentRequest:
+        """The renter disagrees with a deposit claim. Recorded on the booking
+        and sent to the owner and the platform for a manual decision; any
+        refund of the captured amount is done by hand in Stripe."""
+        request = self._get_request(request_id)
+        pay = dict(request.payment or {})
+        deposit = dict(pay.get("deposit") or {})
+        if deposit.get("status") != "captured" or deposit.get("claim_status") != "open":
+            raise ValueError("No hay una reclamación abierta sobre este depósito.")
+        if payments.now() > datetime.datetime.fromisoformat(deposit["respond_by"]):
+            raise ValueError("El plazo para responder a la reclamación ya venció.")
+        if not message.strip():
+            raise ValueError("Escribe tu respuesta.")
+        deposit.update({"claim_status": "disputed", "renter_response": message.strip(),
+                        "responded_at": payments.now().isoformat()})
+        pay["deposit"] = deposit
+        request.payment = pay
+        db_session.flush()
+        box = self._get_box(request.box_id)
+        notifications.send_deposit_claim_disputed_email(
+            self._get_user(box.owner_id), self._get_user(request.renter_id), box, request, message)
+        return request
+
+    def record_dispute(self, event: dict) -> Optional[RentRequest]:
+        """Stripe says a cardholder disputed a charge. Find the booking by
+        the charge's PaymentIntent, record it and alert the platform; the
+        booking itself is left alone for a human to decide."""
+        obj = event["data"]["object"]
+        intent_id = obj["payment_intent"] if "payment_intent" in obj else None
+        if not intent_id:
+            return None
+        request = self._find_request_by_intent(intent_id)
+        if request is None:
+            print(f"[palcos] Dispute {obj['id']} on unknown payment {intent_id}")
+            return None
+        pay = dict(request.payment or {})
+        disputes = list(pay.get("disputes", []))
+        entry = {
+            "id": obj["id"], "intent_id": intent_id, "amount": obj["amount"] / 100,
+            "reason": obj["reason"] if "reason" in obj else None,
+            "status": obj["status"] if "status" in obj else None,
+            "event": event["type"], "at": payments.now().isoformat(),
+        }
+        disputes = [d for d in disputes if d["id"] != entry["id"]] + [entry]
+        pay["disputes"] = disputes
+        pay["payout_status"] = "frozen" if event["type"] != "charge.dispute.closed" else pay.get("payout_status")
+        request.payment = pay
+        db_session.flush()
+        if event["type"] == "charge.dispute.created":
+            notifications.send_dispute_alert_email(request, entry)
+        return request
+
+    def _find_request_by_intent(self, intent_id: str) -> Optional[RentRequest]:
+        for r in db_session.scalars(select(RentRequest).where(RentRequest.payment.is_not(None))):
+            pay = r.payment or {}
+            if any(c.get("intent_id") == intent_id for c in pay.get("charges", [])):
+                return r
+            if (pay.get("deposit") or {}).get("intent_id") == intent_id:
+                return r
+        return None
 
     def release_deposit(self, request_id: str) -> RentRequest:
         """Runner (or a manual call): give the deposit back after the event."""

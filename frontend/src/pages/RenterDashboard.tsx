@@ -18,6 +18,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CreditCard, ScrollText, MessageSquareHeart, Ban } from "lucide-react";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { Textarea } from "@/components/ui/textarea";
 import AppShell from "@/components/layout/AppShell";
 import PageHeading from "@/components/PageHeading";
 import StatusBadge from "@/components/StatusBadge";
@@ -72,6 +73,10 @@ function RequestCard({ request, onSurvey }: { request: RentRequest; onSurvey: (i
   };
 
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [respondOpen, setRespondOpen] = useState(false);
+  const [response, setResponse] = useState("");
+  const respond = () =>
+    run(() => post(`/api/requests/${request.id}/deposit/claim/respond`, { message: response.trim() }), "Respuesta enviada; revisaremos la reclamación.").then(() => setRespondOpen(false));
   const cancel = () =>
     run(() => post(`/api/requests/${request.id}/cancel`, {}), "Reserva cancelada.").then(() => setCancelOpen(false));
 
@@ -155,6 +160,7 @@ function RequestCard({ request, onSurvey }: { request: RentRequest; onSurvey: (i
           {deposit.status === "authorized" && `Depósito en garantía de ${formatMXN(deposit.amount)} retenido en tu tarjeta; se libera tras el evento.`}
           {deposit.status === "released" && `Depósito en garantía de ${formatMXN(deposit.amount)} liberado.`}
           {deposit.status === "captured" && `El propietario reclamó ${formatMXN(deposit.captured_amount ?? 0)} del depósito: ${deposit.claim_reason}`}
+          {deposit.status === "captured" && deposit.claim_status === "disputed" && " · Tu respuesta está en revisión."}
           {(deposit.status === "failed" || (deposit.status !== "authorized" && deposit.status !== "released" && deposit.status !== "captured" && deposit.status !== "pending" && deposit.status !== "not_required")) &&
             "No se pudo retener el depósito en garantía — te contactaremos."}
         </p>
@@ -179,6 +185,11 @@ function RequestCard({ request, onSurvey }: { request: RentRequest; onSurvey: (i
             <CreditCard size={14} /> {busy ? "Redirigiendo a Stripe..." : `Pagar saldo ahora (${formatMXN(pay_?.balance ?? 0)})`}
           </Button>
         )}
+        {deposit?.status === "captured" && deposit.claim_status === "open" && (
+          <Button onClick={() => setRespondOpen(true)} disabled={busy} size="sm" variant="outline" className="rounded-sm border-white/15" style={outfit}>
+            Responder a la reclamación
+          </Button>
+        )}
         {canCancel && request.cancellation && (
           <Button onClick={() => setCancelOpen(true)} disabled={busy} size="sm" variant="ghost" className="rounded-sm text-[oklch(0.58_0.010_260)] hover:text-red-300" style={outfit}>
             <Ban size={14} /> Cancelar reserva
@@ -188,6 +199,21 @@ function RequestCard({ request, onSurvey }: { request: RentRequest; onSurvey: (i
           <Button onClick={instructions} disabled={busy} size="sm" variant="outline" className="rounded-sm border-[oklch(0.72_0.12_75/40%)] text-[oklch(0.82_0.10_80)]" style={outfit}>
             <ScrollText size={14} /> Ver instrucciones de acceso
           </Button>
+        )}
+        {deposit?.status === "captured" && (
+          <ConfirmDialog
+            open={respondOpen}
+            onOpenChange={setRespondOpen}
+            title="Responder a la reclamación"
+            description={<>El propietario reclamó {formatMXN(deposit.captured_amount ?? 0)}: {deposit.claim_reason}. Cuéntanos tu versión; PalcosMX revisará ambas y decidirá el reembolso.</>}
+            confirmLabel="Enviar respuesta"
+            busyLabel="Enviando..."
+            busy={busy}
+            destructive={false}
+            onConfirm={respond}
+          >
+            <Textarea value={response} onChange={(e) => setResponse(e.target.value)} placeholder="Tu respuesta" rows={3} style={outfit} />
+          </ConfirmDialog>
         )}
         {request.cancellation && (
           <ConfirmDialog

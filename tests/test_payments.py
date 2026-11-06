@@ -162,7 +162,7 @@ def test_owner_claims_part_of_the_deposit_after_the_event(world, monkeypatch):
     runner.hold_deposits()
     freeze(monkeypatch, at(2026, 11, 11))
     assert owner.post(f"/api/requests/{rid}/deposit/claim", json={"amount": 500, "reason": "x"}).status_code == 400
-    r = owner.post(f"/api/requests/{rid}/deposit/claim", json={"amount": 50, "reason": "Vaso roto"})
+    r = owner.post(f"/api/requests/{rid}/deposit/claim", json={"amount": 50, "reason": "Vaso roto", "evidence": ["foto"]})
     assert r.status_code == 200
     assert r.get_json()["payment"]["deposit"]["status"] == "captured"
     assert r.get_json()["payment"]["deposit"]["captured_amount"] == 50

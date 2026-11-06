@@ -78,6 +78,8 @@ BALANCE_GRACE_DAYS = 3           # after balance_due_at, the renter has this lon
 DEPOSIT_HOLD_DAYS_BEFORE = 2     # the deposit hold is placed this close to the event
 PAY_WINDOW_HOURS = 48            # after acceptance, the renter has this long to pay
 PAY_WINDOW_NEAR_HOURS = 24       # ...or this long when the event is inside the reservation window
+CLAIM_RESPONSE_HOURS = 72        # the renter may answer a deposit claim this long after it is made
+ADMIN_EMAIL = os.environ.get("PALCOS_ADMIN_EMAIL", "")  # gets dispute and claim-response alerts
 DEPOSIT_RELEASE_DAYS = 2         # days after the event before an unclaimed deposit is released
 PLATFORM_FEE_RATE = 0.15         # platform's cut of the price (owner gets the rest)
 
