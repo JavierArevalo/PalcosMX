@@ -79,11 +79,14 @@ def seed():
     monterrey = engine.create_stadium("Estadio de Monterrey", "Monterrey", 25.6693, -100.2442)
     jalisco = engine.create_stadium("Estadio Jalisco", "Guadalajara", 20.7014, -103.3396)
 
-    owner_azteca = engine.create_owner_account("Sofía Torres", "sofia@example.com", seed_password, "Mexico City")
-    owner_monterrey = engine.create_owner_account("Ricardo Elizondo", "ricardo@example.com", seed_password, "Monterrey")
-    owner_jalisco = engine.create_owner_account("Mariana Ochoa", "mariana@example.com", seed_password, "Guadalajara")
+    # Demo owners: regular accounts with an already-verified owner profile,
+    # so they can publish right away on a fresh database.
+    owner_azteca = engine.create_account("Sofía Torres", "sofia@example.com", seed_password, "Mexico City")
+    owner_monterrey = engine.create_account("Ricardo Elizondo", "ricardo@example.com", seed_password, "Monterrey")
+    owner_jalisco = engine.create_account("Mariana Ochoa", "mariana@example.com", seed_password, "Guadalajara")
     for o in (owner_azteca, owner_monterrey, owner_jalisco):
         o.confirm_account()
+        engine.set_owner_status(o.id, "verified", "Cuenta de demostración.")
 
     # Tag every seed-created stadium/owner as demo data so it's easy to
     # tell apart from (and later wipe independently of) real onboarded data.
@@ -135,7 +138,7 @@ def seed():
 
     # A few completed stays with post-visit surveys so listings show real
     # ratings on a fresh database (the ratings on cards aggregate these).
-    reviewer = engine.create_renter_account(
+    reviewer = engine.create_account(
         "Diego Aficionado", "diego@example.com", seed_password,
         "Ciudad de México", {"instagram": "@diegoaficionado"})
     reviewer.confirm_account()

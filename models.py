@@ -2,7 +2,8 @@
 models.py
 Core data classes for Palcos, matching the "Data Structure definitions"
 section of the Technical Roadmap: PrivateBox, Stadium, and User
-(Owner / Renter), plus the RentRequest lifecycle object.
+(one account for everyone, with an optional OwnerProfile), plus the
+RentRequest lifecycle object.
 
 Persisted to SQLite via SQLAlchemy (see db.py). Method names and
 signatures are kept identical to the original in-memory prototype so
@@ -322,17 +323,33 @@ class Stadium(Base):
 
 
 # ---------------------------------------------------------------------------
-# User (base) / Owner / Renter  — single-table inheritance on 'role'
+# User — one account for everyone (single-account model)
 # ---------------------------------------------------------------------------
 
+DEFAULT_PREFERENCES = {
+    "price_min": None,
+    "price_max": None,
+    "preferred_stadiums": [],   # list of stadium ids
+    "preferred_teams": [],
+    "capacity_bucket": None,    # e.g. "0-20", "20-50"
+}
+
+# Legacy value written to the required `role` column for every new account.
+# Nothing reads it anymore; it stays so a rollback to the previous
+# deployment (which still dispatches on it) keeps working. Removing the
+# column is a follow-up task.
+LEGACY_ROLE = "renter"
+
+
 class User(Base):
-    """Class object of a user: basic info, contains name, email, payment
-    info (3rd party), location, preferences, social accounts, etc.
+    """One account for everyone: every user can browse, request and book
+    suites. Owning suites is a capability added through `owner_profile`
+    (see OwnerProfile), not a different kind of account.
     Passwords are hashed with werkzeug (pbkdf2)."""
     __tablename__ = "users"
 
     id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
-    role: Mapped[str] = mapped_column(String(10))  # 'owner' | 'renter' discriminator
+    role: Mapped[str] = mapped_column(String(10), default=LEGACY_ROLE)  # legacy, see LEGACY_ROLE
     name: Mapped[str] = mapped_column(String)
     email: Mapped[str] = mapped_column(String, unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String)
@@ -341,7 +358,7 @@ class User(Base):
     payment_method: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # 3rd party token, e.g. Stripe customer id
     confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
     confirmation_code: Mapped[Optional[str]] = mapped_column(String(6), nullable=True)  # simulated-email code
-    preferences: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # renters only
+    preferences: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # renting preferences (feed)
     created_at: Mapped[str] = mapped_column(String, default=utcnow_iso)
     is_seed_data: Mapped[bool] = mapped_column(Boolean, default=False)  # True for demo accounts from seed()
 
@@ -349,14 +366,24 @@ class User(Base):
     owner_profile: Mapped[Optional["OwnerProfile"]] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan")
 
-    __mapper_args__ = {"polymorphic_on": role, "polymorphic_identity": "user"}
+    # Suites this account owns (ownership lives on PrivateBox.owner_id).
+    boxes: Mapped[list[PrivateBox]] = relationship(
+        primaryjoin="User.id == foreign(PrivateBox.owner_id)")
+
+    # Requests this account has made as a renter.
+    rent_requests: Mapped[list["RentRequest"]] = relationship(
+        primaryjoin="User.id == foreign(RentRequest.renter_id)",
+        order_by="RentRequest.created_at")
 
     def __init__(self, name: str, email: str, password: str,
                  location: str = "", social_media: Optional[dict] = None, **kw):
+        kw.setdefault("preferences", dict(DEFAULT_PREFERENCES))
+        kw.setdefault("role", LEGACY_ROLE)
         super().__init__(name=name, email=email,
                          password_hash=generate_password_hash(password),
                          location=location, social_media=social_media or {}, **kw)
 
+    # -- account ------------------------------------------------------------
     def check_password(self, password: str) -> bool:
         return check_password_hash(self.password_hash, password)
 
@@ -371,6 +398,44 @@ class User(Base):
     def connect_social_media(self, platform: str, handle: str) -> None:
         self.social_media = {**self.social_media, platform: handle}
 
+    @property
+    def has_social_media(self) -> bool:
+        return any(v for v in (self.social_media or {}).values())
+
+    # -- owner capability ---------------------------------------------------
+    @property
+    def is_owner(self) -> bool:
+        return self.owner_profile is not None
+
+    @property
+    def is_verified_owner(self) -> bool:
+        return self.owner_profile is not None and self.owner_profile.is_verified
+
+    @property
+    def box_ids(self) -> list[str]:
+        return [b.id for b in self.boxes]  # one owner can own multiple boxes
+
+    # -- renting ------------------------------------------------------------
+    @property
+    def booking_history_ids(self) -> list[str]:
+        return [r.id for r in self.rent_requests]  # request ids
+
+    def save_preferences(self, **prefs) -> None:
+        # Reassign (don't mutate) so the JSON column change is persisted.
+        self.preferences = {**(self.preferences or dict(DEFAULT_PREFERENCES)),
+                            **{k: v for k, v in prefs.items() if v is not None}}
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "email": self.email,
+            "location": self.location,
+            "social_media": self.social_media,
+            "preferences": self.preferences,
+            "confirmed": self.confirmed,
+            "owner": self.owner_profile.to_dict() if self.owner_profile else None,
+        }
 
 
 OWNER_PROFILE_STATUSES = ("draft", "pending", "verified", "rejected")
@@ -417,65 +482,6 @@ class OwnerProfile(Base):
 
     def to_dict(self) -> dict:
         return {"status": self.status}
-
-class Owner(User):
-    """Owner-specific behavior: create/manage private boxes."""
-    __mapper_args__ = {"polymorphic_identity": "owner"}
-
-    boxes: Mapped[list[PrivateBox]] = relationship(
-        primaryjoin="Owner.id == foreign(PrivateBox.owner_id)")
-
-    @property
-    def box_ids(self) -> list[str]:
-        return [b.id for b in self.boxes]  # one owner can own multiple boxes
-
-    def link_box(self, box_id: str) -> None:
-        # Ownership is now derived from PrivateBox.owner_id; kept as a
-        # no-op for interface compatibility with the in-memory prototype.
-        pass
-
-
-DEFAULT_PREFERENCES = {
-    "price_min": None,
-    "price_max": None,
-    "preferred_stadiums": [],   # list of stadium ids
-    "preferred_teams": [],
-    "capacity_bucket": None,    # e.g. "0-20", "20-50"
-}
-
-
-class Renter(User):
-    """Renter-specific behavior and preferences."""
-    __mapper_args__ = {"polymorphic_identity": "renter"}
-
-    rent_requests: Mapped[list["RentRequest"]] = relationship(
-        primaryjoin="Renter.id == foreign(RentRequest.renter_id)",
-        order_by="RentRequest.created_at")
-
-    def __init__(self, name: str, email: str, password: str, location: str = "",
-                 social_media: Optional[dict] = None, **kw):
-        super().__init__(name, email, password, location, social_media,
-                         preferences=dict(DEFAULT_PREFERENCES), **kw)
-
-    @property
-    def booking_history_ids(self) -> list[str]:
-        return [r.id for r in self.rent_requests]  # request ids
-
-    def save_preferences(self, **prefs) -> None:
-        # Reassign (don't mutate) so the JSON column change is persisted.
-        self.preferences = {**(self.preferences or dict(DEFAULT_PREFERENCES)),
-                            **{k: v for k, v in prefs.items() if v is not None}}
-
-    def to_dict(self) -> dict:
-        return {
-            "id": self.id,
-            "name": self.name,
-            "email": self.email,
-            "location": self.location,
-            "social_media": self.social_media,
-            "preferences": self.preferences,
-            "confirmed": self.confirmed,
-        }
 
 
 # ---------------------------------------------------------------------------
