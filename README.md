@@ -49,6 +49,20 @@ original placeholder emails (`sofia@example.com`, etc.) instead — the real
 addresses above were assigned manually on the shared Neon database used by
 both local dev and the live deployment.
 
+## Authentication security
+
+- Sessions use signed cookies that are `HttpOnly`, `SameSite=Lax`, and `Secure`
+  once deployed. Deployed apps refuse to start without a private
+  `PALCOS_SECRET_KEY` of at least 32 characters.
+- Cross-site writes are rejected (`security.py`).
+- Login, signup, confirmation, and resend are rate limited in the database, so
+  limits hold across serverless instances (`throttle.py`, rules in `auth.py`).
+- Confirmation codes are hashed and expire after 15 minutes. Production never
+  returns a code, so **production signups need `RESEND_API_KEY`**. Local dev and
+  previews show the code on screen when no key is set.
+
+Run the tests with `uv run pytest`.
+
 ## What changed most recently
 
 - **Competing requests are only rejected at payment time, not at accept

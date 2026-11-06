@@ -4,30 +4,57 @@ Session-based authentication + onboarding (roadmap Screens 1-2) for Palcos.
 
 - Passwords hashed with werkzeug (see models.User).
 - Identity lives in Flask's server-signed session cookie: user_id + role.
-- Email confirmation: a 6-digit code is generated at signup and emailed via
-  notifications.py (real send if RESEND_API_KEY is set; otherwise printed
-  and returned in the response as `demo_confirmation_code`, so local dev
-  without a Resend key still works — see _new_confirmation_code).
+- Email confirmation: a 6-digit code is generated at signup, stored hashed,
+  expires after 15 minutes, and is emailed via notifications.py. Without
+  RESEND_API_KEY, local dev and previews return it as
+  `demo_confirmation_code`. Production never does.
+- Login, signup, and confirmation are rate limited (see throttle.py).
 - Unconfirmed users can log in and browse, but transactional writes
   (creating boxes/listings, accepting/rejecting, requesting, paying) are
   gated behind `confirmed_required`.
 """
 
 from __future__ import annotations
+import hashlib
+import hmac
+import math
+import re
 import secrets
+import time
 from functools import wraps
 
-from flask import Blueprint, request, session, jsonify
+from flask import Blueprint, current_app, request, session, jsonify
 from sqlalchemy.exc import IntegrityError
+from werkzeug.security import check_password_hash, generate_password_hash
 
 import notifications
+import security
+import throttle
 from db import db_session
-from models import User
+from models import ConfirmationCode, User
+from throttle import HOUR, MINUTE, Rule
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
 # set in init_auth() — the engine instance lives in app.py
 engine = None
+
+MIN_PASSWORD_LENGTH = 8
+MAX_PASSWORD_LENGTH = 128  # hashing cost grows with length
+MAX_NAME_LENGTH = 120
+MAX_EMAIL_LENGTH = 254
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+CODE_LIFETIME = 15 * MINUTE
+
+LOGIN_BY_ACCOUNT_AND_IP = Rule("login-account-ip", 5, 15 * MINUTE)
+LOGIN_BY_ACCOUNT = Rule("login-account", 20, HOUR)
+LOGIN_BY_IP = Rule("login-ip", 50, 15 * MINUTE)
+SIGNUP_BY_IP = Rule("signup-ip", 10, HOUR)
+CONFIRM_BY_ACCOUNT = Rule("confirm-account", 5, 15 * MINUTE)
+RESEND_BY_ACCOUNT = Rule("resend-account", 3, 15 * MINUTE)
+RESEND_BY_IP = Rule("resend-ip", 20, HOUR)
+
+_dummy_hash = None
 
 
 def init_auth(booking_engine):
@@ -87,7 +114,47 @@ def confirmed_required(fn):
     return wrapper
 
 
+def _body() -> dict:
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def _text(value) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _normalize_email(value) -> str:
+    return _text(value).lower()
+
+
+def _too_many_attempts(wait: int):
+    minutes = math.ceil(wait / 60)
+    unit = "minuto" if minutes == 1 else "minutos"
+    response = jsonify({"error": f"Demasiados intentos. Intenta de nuevo en {minutes} {unit}."})
+    response.status_code = 429
+    response.headers["Retry-After"] = str(wait)
+    return response
+
+
+def _blocked_for(*attempts) -> int:
+    return max(throttle.retry_after(rule, identity) for rule, identity in attempts)
+
+
+def _password_matches(user: User | None, password) -> bool:
+    """Does the same hashing work for unknown emails, so response time doesn't
+    reveal which emails have accounts."""
+    global _dummy_hash
+    if not isinstance(password, str) or len(password) > MAX_PASSWORD_LENGTH:
+        password = ""
+    if user is None:
+        _dummy_hash = _dummy_hash or generate_password_hash(secrets.token_hex(16))
+        check_password_hash(_dummy_hash, password)
+        return False
+    return user.check_password(password)
+
+
 def _login(user: User) -> None:
+    session.clear()
     session.permanent = True  # cookie lives for app.permanent_session_lifetime (see app.py)
     session["user_id"] = user.id
     session["role"] = user.role
@@ -109,22 +176,32 @@ def _me_json(user: User) -> dict:
     return out
 
 
+def _code_hash(user: User, code: str) -> str:
+    message = f"{user.id}:{code}".encode()
+    return hmac.new(current_app.secret_key.encode(), message, hashlib.sha256).hexdigest()
+
+
 def _new_confirmation_code(user: User) -> str:
     """Screen-2: generate and email a 6-digit code (real send via Resend if
-    configured; simulated/printed otherwise — see notifications.py)."""
+    configured; simulated/printed otherwise — see notifications.py). A new
+    code replaces the previous one."""
+    db_session.flush()
     code = f"{secrets.randbelow(1_000_000):06d}"
-    user.confirmation_code = code
+    db_session.merge(ConfirmationCode(user_id=user.id, code_hash=_code_hash(user, code),
+                                      expires_at=time.time() + CODE_LIFETIME))
     notifications.send_confirmation_code_email(user, code)
     return code
 
 
 def _confirmation_response(code: str) -> dict:
-    """Only include the code in the API response when there's no real email
-    configured to deliver it — otherwise showing it here would defeat the
-    point of confirming account ownership."""
-    if not notifications.resend.api_key:
-        return {"demo_confirmation_code": code}
-    return {}
+    """Returning the code would defeat the point of confirming an email, so
+    this is limited to non-production environments without email delivery."""
+    if notifications.resend.api_key:
+        return {}
+    if security.is_production():
+        current_app.logger.error("RESEND_API_KEY is missing: confirmation codes can't be delivered")
+        return {}
+    return {"demo_confirmation_code": code}
 
 
 # ---------------------------------------------------------------------------
@@ -133,28 +210,50 @@ def _confirmation_response(code: str) -> dict:
 
 @bp.post("/signup")
 def signup():
-    d = request.json or {}
+    ip = security.client_ip()
+    wait = _blocked_for((SIGNUP_BY_IP, ip))
+    if wait:
+        return _too_many_attempts(wait)
+    throttle.record(SIGNUP_BY_IP, ip)
+
+    d = _body()
     role = d.get("role")
     if role not in ("owner", "renter"):
         return jsonify({"error": "role must be 'owner' or 'renter'"}), 400
 
-    missing = [f for f in ("name", "email", "password") if not d.get(f)]
+    name = _text(d.get("name"))
+    email = _normalize_email(d.get("email"))
+    password = d.get("password")
+    missing = [f for f, value in (("name", name), ("email", email), ("password", password))
+               if not value]
     if missing:
         return jsonify({"error": f"Missing field(s): {', '.join(missing)}"}), 400
+    if len(name) > MAX_NAME_LENGTH:
+        return jsonify({"error": "El nombre es demasiado largo"}), 400
+    if len(email) > MAX_EMAIL_LENGTH or not EMAIL_PATTERN.match(email):
+        return jsonify({"error": "Correo inválido"}), 400
+    if (not isinstance(password, str)
+            or not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH):
+        return jsonify({"error": f"La contraseña debe tener entre {MIN_PASSWORD_LENGTH} "
+                                 f"y {MAX_PASSWORD_LENGTH} caracteres"}), 400
 
-    social = {k: v for k, v in (d.get("social_media") or {}).items() if v}
+    social_media = d.get("social_media")
+    social_media = social_media if isinstance(social_media, dict) else {}
+    social = {k: v for k, v in social_media.items() if isinstance(v, str) and v.strip()}
     # Roadmap: renters must link at least one social account so owners can
     # vet who they're renting to.
     if role == "renter" and not social:
         return jsonify({"error": "Renters must link at least one social media account"}), 400
 
+    if engine.get_user_by_email(email) is not None:
+        return jsonify({"error": "An account with that email already exists"}), 409
+
+    location = _text(d.get("location"))
     try:
         if role == "owner":
-            user = engine.create_owner_account(d["name"], d["email"], d["password"],
-                                               d.get("location", ""), social)
+            user = engine.create_owner_account(name, email, password, location, social)
         else:
-            user = engine.create_renter_account(d["name"], d["email"], d["password"],
-                                                d.get("location", ""), social)
+            user = engine.create_renter_account(name, email, password, location, social)
     except IntegrityError:
         db_session.rollback()
         return jsonify({"error": "An account with that email already exists"}), 409
@@ -170,10 +269,21 @@ def confirm():
     user = current_user()
     if user.confirmed:
         return jsonify(_me_json(user))
-    code = (request.json or {}).get("code", "").strip()
-    if not code or code != user.confirmation_code:
+    wait = _blocked_for((CONFIRM_BY_ACCOUNT, user.id))
+    if wait:
+        return _too_many_attempts(wait)
+
+    stored = db_session.get(ConfirmationCode, user.id)
+    if stored is None or stored.expires_at <= time.time():
+        return jsonify({"error": "El código expiró. Solicita uno nuevo."}), 400
+    submitted = _code_hash(user, _text(_body().get("code")))
+    if not hmac.compare_digest(submitted, stored.code_hash):
+        throttle.record(CONFIRM_BY_ACCOUNT, user.id)
         return jsonify({"error": "Invalid confirmation code"}), 400
+
+    db_session.delete(stored)
     user.confirm_account()
+    throttle.clear(CONFIRM_BY_ACCOUNT, user.id)
     return jsonify(_me_json(user))
 
 
@@ -183,6 +293,12 @@ def resend_code():
     user = current_user()
     if user.confirmed:
         return jsonify({"error": "Account is already confirmed"}), 400
+    ip = security.client_ip()
+    wait = _blocked_for((RESEND_BY_ACCOUNT, user.id), (RESEND_BY_IP, ip))
+    if wait:
+        return _too_many_attempts(wait)
+    throttle.record(RESEND_BY_ACCOUNT, user.id)
+    throttle.record(RESEND_BY_IP, ip)
     code = _new_confirmation_code(user)
     return jsonify(_confirmation_response(code))
 
@@ -205,10 +321,22 @@ def connect_payment_method():
 
 @bp.post("/login")
 def login():
-    d = request.json or {}
-    user = engine.get_user_by_email(d.get("email", ""))
-    if user is None or not user.check_password(d.get("password", "")):
+    d = _body()
+    email = _normalize_email(d.get("email"))
+    ip = security.client_ip()
+    attempts = ((LOGIN_BY_ACCOUNT_AND_IP, f"{email}|{ip}"), (LOGIN_BY_ACCOUNT, email),
+                (LOGIN_BY_IP, ip))
+    wait = _blocked_for(*attempts)
+    if wait:
+        return _too_many_attempts(wait)
+
+    user = engine.get_user_by_email(email) if email else None
+    if not _password_matches(user, d.get("password")):
+        for rule, identity in attempts:
+            throttle.record(rule, identity)
         return jsonify({"error": "Invalid email or password"}), 401
+
+    throttle.clear(LOGIN_BY_ACCOUNT_AND_IP, f"{email}|{ip}")
     _login(user)
     return jsonify(_me_json(user))
 

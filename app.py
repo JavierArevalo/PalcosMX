@@ -13,6 +13,7 @@ Frontend dev mode: `cd frontend && npm run dev` and open http://localhost:3000
 """
 
 import os
+import secrets
 from datetime import timedelta
 
 from flask import Flask, request, jsonify, send_from_directory
@@ -20,6 +21,7 @@ from db import db_session, init_db
 from models import Stadium, RentRequest
 from booking_engine import BookingEngine
 import auth
+import security
 from auth import current_user, login_required, role_required, confirmed_required
 
 FRONTEND_DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "frontend", "dist")
@@ -27,9 +29,9 @@ FRONTEND_DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fronte
 # static_folder=None: the SPA catch-all below serves frontend/dist itself
 # (Flask's built-in static route would shadow deep links like /explorar).
 app = Flask(__name__, static_folder=None)
-# Signs the session cookie. Fine for local dev; set PALCOS_SECRET_KEY for
-# anything shared.
-app.secret_key = os.environ.get("PALCOS_SECRET_KEY", "dev-only-secret-change-me")
+# Signs the session cookie. Deployed environments must set PALCOS_SECRET_KEY.
+app.secret_key = security.session_secret_key()
+app.config.update(security.cookie_settings())
 # Logged-in users stay logged in for 7 days (see auth._login: session.permanent = True).
 app.permanent_session_lifetime = timedelta(days=7)
 engine = BookingEngine()
@@ -38,6 +40,9 @@ auth.init_auth(engine)
 app.register_blueprint(auth.bp)
 
 init_db()
+
+app.before_request(security.csrf_protect)
+app.after_request(security.add_security_headers)
 
 
 @app.after_request
@@ -66,6 +71,11 @@ def shutdown_session(exception=None):
 # ---------------------------------------------------------------------------
 
 def seed():
+    # Never a fixed password: the repo history has been public, so a known
+    # default would let anyone sign in to the demo accounts. Set
+    # PALCOS_SEED_PASSWORD to choose one; otherwise these logins are unusable.
+    seed_password = os.environ.get("PALCOS_SEED_PASSWORD") or secrets.token_urlsafe(24)
+
     if db_session.query(Stadium).count() > 0:
         return
 
@@ -73,9 +83,9 @@ def seed():
     monterrey = engine.create_stadium("Estadio de Monterrey", "Monterrey", 25.6693, -100.2442)
     jalisco = engine.create_stadium("Estadio Jalisco", "Guadalajara", 20.7014, -103.3396)
 
-    owner_azteca = engine.create_owner_account("Sofía Torres", "sofia@example.com", "pw", "Mexico City")
-    owner_monterrey = engine.create_owner_account("Ricardo Elizondo", "ricardo@example.com", "pw", "Monterrey")
-    owner_jalisco = engine.create_owner_account("Mariana Ochoa", "mariana@example.com", "pw", "Guadalajara")
+    owner_azteca = engine.create_owner_account("Sofía Torres", "sofia@example.com", seed_password, "Mexico City")
+    owner_monterrey = engine.create_owner_account("Ricardo Elizondo", "ricardo@example.com", seed_password, "Monterrey")
+    owner_jalisco = engine.create_owner_account("Mariana Ochoa", "mariana@example.com", seed_password, "Guadalajara")
     for o in (owner_azteca, owner_monterrey, owner_jalisco):
         o.confirm_account()
 
@@ -130,7 +140,7 @@ def seed():
     # A few completed stays with post-visit surveys so listings show real
     # ratings on a fresh database (the ratings on cards aggregate these).
     reviewer = engine.create_renter_account(
-        "Diego Aficionado", "diego@example.com", "pw",
+        "Diego Aficionado", "diego@example.com", seed_password,
         "Ciudad de México", {"instagram": "@diegoaficionado"})
     reviewer.confirm_account()
     reviewer.is_seed_data = True
@@ -229,16 +239,6 @@ def err(e, code=400):
 @app.get("/api/stadiums")
 def api_list_stadiums():
     return jsonify([s.to_dict() for s in engine.list_stadiums()])
-
-
-@app.post("/api/stadiums")
-def api_create_stadium():
-    d = request.json or {}
-    try:
-        s = engine.create_stadium(d["name"], d["city"], d.get("latitude", 0), d.get("longitude", 0))
-        return jsonify(s.to_dict()), 201
-    except KeyError as e:
-        return err(f"Missing field: {e}")
 
 
 # ---------------------------------------------------------------------------
