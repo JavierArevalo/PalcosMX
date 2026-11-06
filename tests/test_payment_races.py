@@ -131,7 +131,8 @@ def test_runner_does_not_double_charge_a_balance_the_renter_is_paying(world, str
 
     # the renter hasn't paid yet: the runner expires the session and charges once
     runner.collect_balances()
-    assert sid2 in stripe_like["expired"] and len(charges) == 1
+    mine = [c for c in charges if c[4] == a]
+    assert sid2 in stripe_like["expired"] and len(mine) == 1
     assert stored(a).status == "paid" and stored(a).payment["paid_total"] == 1000
     # the expired session is no longer recorded; a late return-URL hit changes nothing
     palcos.engine.confirm_checkout(a, sid2)
@@ -155,6 +156,6 @@ def test_runner_confirms_instead_of_charging_when_the_renter_already_paid(world,
     monkeypatch.setattr(payments, "charge_saved_card",
                         lambda *args, **kw: charges.append(args) or {"intent_id": "pi_off", "status": "succeeded"})
     runner.collect_balances()
-    assert charges == []
+    assert [c for c in charges if c[4] == a] == []
     p = stored(a)
     assert p.status == "paid" and p.payment["paid_total"] == 1000 and p.payment["balance_status"] == "paid"

@@ -14,10 +14,11 @@ Payment plan (see plan_for):
     they cancel early.
   - Event within the window: the full price is charged now.
   - Damage deposit: DEPOSIT_RATE of the price, held as an uncaptured
-    PaymentIntent once the price is fully paid. Because that is always
-    within the window, the hold doesn't lapse before the event (card
-    authorizations expire after ~7 days). Released by the runner after
-    the event unless the owner claims it.
+    PaymentIntent DEPOSIT_HOLD_DAYS_BEFORE days before the event (or at
+    payment time if that is closer), by runner.hold_deposits. Card
+    authorizations expire after ~7 days, so holding this late keeps the
+    hold alive through the event and the owner's claim window. Released
+    by the runner DEPOSIT_RELEASE_DAYS after the event unless claimed.
 
 Cancellation policy (see refund_for):
   - By the renter, more than RESERVATION_WINDOW_DAYS before: the
@@ -26,7 +27,12 @@ Cancellation policy (see refund_for):
     before: LATE_CANCEL_KEEP_RATE of the price is kept.
   - By the renter, within LAST_MINUTE_HOURS: nothing is refunded.
   - By the owner, any time: everything is refunded.
-  The deposit hold is always released on cancellation.
+  The amount kept is a share of the price, not of what was paid: if the
+  renter has only paid the reservation fee (the balance failed or was
+  never collected), the difference is charged to the saved card as a
+  penalty, or recorded as owed when the card declines. Otherwise letting
+  the balance fail would be cheaper than cancelling. The deposit hold is
+  always released on cancellation.
 
 If STRIPE_SECRET_KEY isn't set, Stripe is "not configured": every call
 here returns simulated results so the whole lifecycle still works in
@@ -69,6 +75,7 @@ DEPOSIT_RATE = 0.20              # damage deposit held on the card once fully pa
 LATE_CANCEL_KEEP_RATE = 0.50     # kept when the renter cancels inside the window
 LAST_MINUTE_HOURS = 48           # no refund at all inside this
 BALANCE_GRACE_DAYS = 3           # after balance_due_at, the renter has this long to fix a failed charge
+DEPOSIT_HOLD_DAYS_BEFORE = 2     # the deposit hold is placed this close to the event
 DEPOSIT_RELEASE_DAYS = 2         # days after the event before an unclaimed deposit is released
 PLATFORM_FEE_RATE = 0.15         # platform's cut of the price (owner gets the rest)
 
@@ -144,15 +151,23 @@ def refund_for(price: float, paid_total: float, reservation_fee: float, event_da
     at = at or now()
     until = event_start(event_date) - at
     if cancelled_by == "owner":
-        kept, rule = 0.0, "owner_cancelled"
+        owed, rule = 0.0, "owner_cancelled"
     elif until <= datetime.timedelta(hours=LAST_MINUTE_HOURS):
-        kept, rule = paid_total, "last_minute"
+        owed, rule = price, "last_minute"
     elif until <= datetime.timedelta(days=RESERVATION_WINDOW_DAYS):
-        kept, rule = min(paid_total, money(price * LATE_CANCEL_KEEP_RATE)), "late"
+        owed, rule = money(price * LATE_CANCEL_KEEP_RATE), "late"
     else:
-        kept, rule = min(paid_total, reservation_fee), "early"
-    kept = money(kept)
-    return {"refund": money(paid_total - kept), "kept": kept, "rule": rule, "text": policy_text(rule)}
+        owed, rule = reservation_fee, "early"
+    kept = money(min(paid_total, owed))
+    return {
+        "refund": money(paid_total - kept),
+        "kept": kept,
+        # What the policy says the renter owes beyond what they have paid
+        # (only when the balance was never collected). Charged on cancel.
+        "penalty_due": money(max(0.0, owed - paid_total)),
+        "rule": rule,
+        "text": policy_text(rule),
+    }
 
 
 def policy_text(rule: str) -> str:
@@ -281,6 +296,10 @@ def charge_saved_card(customer_id: str, payment_method_id: str, amount: float,
         return {"intent_id": None, "status": e.code or "card_declined"}
     except stripe.StripeError as e:
         raise PaymentError(f"No se pudo cobrar el saldo: {e.user_message or e}") from e
+
+
+def deposit_hold_due(event_date: str) -> datetime.datetime:
+    return event_start(event_date) - datetime.timedelta(days=DEPOSIT_HOLD_DAYS_BEFORE)
 
 
 def hold_deposit(customer_id: str, payment_method_id: str, amount: float, request_id: str) -> dict:

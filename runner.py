@@ -20,7 +20,9 @@ Each pass, in order:
      declined cards on every pass until the deadline.
   5. Cancel reserved bookings still unpaid past balance_deadline (the
      reservation fee is kept, per policy).
-  6. Release deposit holds a couple of days after the event unless the
+  6. Place deposit holds two days before the event on paid bookings
+     (retrying declined cards until the event starts).
+  7. Release deposit holds a couple of days after the event unless the
      owner claimed them.
 
 Run:
@@ -128,6 +130,20 @@ def cancel_unpaid_balances() -> int:
     return len(overdue)
 
 
+def hold_deposits() -> int:
+    """Deposit holds are placed DEPOSIT_HOLD_DAYS_BEFORE the event so they
+    don't expire before the owner can claim them."""
+    now = payments.now()
+    due = [r for r in db_session.query(RentRequest).filter(RentRequest.status.in_(["paid", "completed"])).all()
+           if ((r.payment or {}).get("deposit") or {}).get("status") == "pending"
+           and payments.deposit_hold_due(r.date) <= now < payments.event_start(r.date)]
+    for r in due:
+        engine.hold_deposit(r.id)
+    if due:
+        db_session.commit()
+    return len(due)
+
+
 def release_deposits() -> int:
     """Unclaimed deposit holds are released DEPOSIT_RELEASE_DAYS after the event."""
     cutoff = payments.now() - datetime.timedelta(days=payments.DEPOSIT_RELEASE_DAYS)
@@ -152,6 +168,7 @@ def run_once() -> dict:
         "auto_rejected": auto_reject_stale(),
         "balances_charged": collect_balances(),
         "balances_cancelled": cancel_unpaid_balances(),
+        "deposits_held": hold_deposits(),
         "deposits_released": release_deposits(),
     }
 

@@ -205,9 +205,12 @@ def send_booking_cancelled_email(renter, owner, box, rent_request, outcome: dict
                       f"Se reembolsó todo lo pagado al arrendatario.</p>")
     else:
         why = "porque no se pudo cobrar el saldo a tiempo" if cancelled_by == "system" else ""
+        pay = rent_request.payment or {}
+        owed = (f"<p>Quedó pendiente un cargo de {_mxn(pay['penalty_owed'])} que no pudimos cobrar a tu tarjeta.</p>"
+                if pay.get("penalty_owed") else "")
         renter_body = (f"<p>Tu reserva del palco ({where}) para el <strong>{when}</strong> quedó cancelada {why}.</p>"
                        f"<p>{outcome['text']} Reembolso: <strong>{_mxn(outcome['refund'])}</strong>; "
-                       f"retenido: {_mxn(outcome['kept'])}.</p>")
+                       f"retenido: {_mxn(outcome['kept'])}.</p>{owed}")
         owner_body = (f"<p>La reserva de {renter.name} para el <strong>{when}</strong> fue cancelada {why}. "
                       f"La fecha vuelve a estar libre; publícala de nuevo si quieres rentarla.</p>")
     _send(renter.email, f"Reserva cancelada — {when}",

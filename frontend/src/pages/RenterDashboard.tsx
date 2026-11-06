@@ -146,6 +146,7 @@ function RequestCard({ request, onSurvey }: { request: RentRequest; onSurvey: (i
       )}
       {(request.status === "paid" || request.status === "completed") && deposit && (
         <p className="text-xs text-[oklch(0.58_0.010_260)]" style={outfit}>
+          {deposit.status === "pending" && `Dos días antes del evento retendremos un depósito en garantía de ${formatMXN(deposit.amount)} en tu tarjeta; se libera tras el evento.`}
           {deposit.status === "authorized" && `Depósito en garantía de ${formatMXN(deposit.amount)} retenido en tu tarjeta; se libera tras el evento.`}
           {deposit.status === "released" && `Depósito en garantía de ${formatMXN(deposit.amount)} liberado.`}
           {deposit.status === "captured" && `El propietario reclamó ${formatMXN(deposit.captured_amount ?? 0)} del depósito: ${deposit.claim_reason}`}

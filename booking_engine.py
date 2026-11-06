@@ -456,12 +456,29 @@ class BookingEngine:
         outcome = payments.refund_for(request.price, pay.get("paid_total", 0.0),
                                       pay.get("reservation_fee", 0.0), request.date,
                                       "owner" if cancelled_by == "owner" else "renter")
+        # The policy keeps a share of the price. If less than that was paid
+        # (the balance never arrived), charge the difference to the saved
+        # card so an unpaid balance is never cheaper than cancelling.
+        penalty = outcome["penalty_due"]
+        if penalty > 0 and cancelled_by != "owner":
+            charged = payments.charge_saved_card(
+                pay.get("customer_id"), pay.get("payment_method_id"), penalty,
+                f"Cargo por cancelación · solicitud {request.id}", request.id, "penalty")
+            if charged["status"] == "succeeded":
+                self._record_charge(pay, "penalty", charged["intent_id"], penalty)
+                outcome = {**outcome, "kept": payments.money(outcome["kept"] + penalty), "penalty_due": 0.0}
+            else:
+                pay["penalty_owed"] = penalty
+                pay["penalty_failure"] = charged["status"]
+
         # Refund the most recent charges first until the amount is covered.
         to_refund = outcome["refund"]
         refunds = list(pay.get("refunds", []))
         for charge in reversed(pay.get("charges", [])):
             if to_refund <= 0:
                 break
+            if charge["kind"] == "penalty":
+                continue
             part = min(to_refund, charge["amount"])
             done = payments.refund(charge["intent_id"], part, request.id, f"cancelled_by_{cancelled_by}")
             refunds.append({**done, "charge_intent_id": charge["intent_id"], "kind": charge["kind"],
@@ -569,18 +586,40 @@ class BookingEngine:
         pay["paid_total"] = payments.money(sum(c["amount"] for c in charges))
 
     def _settle(self, request: RentRequest) -> None:
-        """The price is fully paid: hold the deposit and mark paid."""
+        """The price is fully paid: mark paid. The deposit is held two days
+        before the event (runner.hold_deposits), or right now if the event
+        is already that close, so the hold outlives the event."""
         pay = dict(request.payment or {})
         deposit = dict(pay.get("deposit") or {})
         if deposit.get("status") == "pending":
-            held = payments.hold_deposit(pay.get("customer_id"), pay.get("payment_method_id"),
-                                         deposit.get("amount", 0.0), request.id)
-            deposit.update({"intent_id": held["intent_id"], "status": held["status"],
-                            "held_at": payments.now().isoformat()})
+            deposit["hold_due_at"] = payments.deposit_hold_due(request.date).isoformat()
             pay["deposit"] = deposit
         pay["paid_at"] = payments.now().isoformat()
         request.payment = pay
         self._lock_booking(request, "paid")
+        if payments.now() >= payments.deposit_hold_due(request.date):
+            self.hold_deposit(request.id)
+
+    def hold_deposit(self, request_id: str) -> RentRequest:
+        """Place the deposit hold on the saved card. Retried by the runner on
+        every pass until it succeeds or the event starts."""
+        request = self._get_request(request_id)
+        pay = dict(request.payment or {})
+        deposit = dict(pay.get("deposit") or {})
+        if request.status not in ("paid", "completed") or deposit.get("status") != "pending":
+            return request
+        held = payments.hold_deposit(pay.get("customer_id"), pay.get("payment_method_id"),
+                                     deposit.get("amount", 0.0), request.id)
+        if held["status"] in ("authorized", "not_required"):
+            deposit.update({"intent_id": held["intent_id"], "status": held["status"],
+                            "held_at": payments.now().isoformat()})
+        else:
+            deposit["last_failure"] = held["status"]
+            deposit["last_attempt_at"] = payments.now().isoformat()
+        pay["deposit"] = deposit
+        request.payment = pay
+        db_session.flush()
+        return request
 
     def _lock_booking(self, request: RentRequest, status: str) -> None:
         """The date is taken: record the booking on the box (which removes

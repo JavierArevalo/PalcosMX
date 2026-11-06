@@ -106,7 +106,8 @@ def test_renter_cancelling_early_keeps_only_the_fee(world):
     rid = booking(world, "2026-12-20")
     renter.post(f"/api/requests/{rid}/checkout")
     preview = my_request(renter, rid)["cancellation"]
-    assert preview == {"refund": 0, "kept": 200, "rule": "early", "text": payments.policy_text("early")}
+    assert preview == {"refund": 0, "kept": 200, "penalty_due": 0, "rule": "early",
+                       "text": payments.policy_text("early")}
     r = renter.post(f"/api/requests/{rid}/cancel", json={})
     assert r.status_code == 200 and r.get_json()["status"] == "cancelled"
     history = next(b for b in owner.get("/api/my/boxes").get_json() if b["id"] == box_id)["booking_history"]
@@ -128,9 +129,10 @@ def test_renter_cancelling_inside_the_window(world, monkeypatch, when, rule, ref
     assert r.get_json()["payment"]["refunded_total"] == refund
 
 
-def test_owner_cancelling_refunds_everything_and_releases_the_deposit(world):
+def test_owner_cancelling_refunds_everything_and_releases_the_deposit(world, monkeypatch):
     owner, box_id, renter = world
     rid = booking(world, "2026-11-10")
+    freeze(monkeypatch, at(2026, 11, 9))  # within two days: the hold is placed at payment
     renter.post(f"/api/requests/{rid}/checkout")
     assert stored(rid).payment["deposit"]["status"] == "authorized"
     r = owner.post(f"/api/requests/{rid}/cancel", json={"reason": "Mantenimiento"})
@@ -156,6 +158,8 @@ def test_owner_claims_part_of_the_deposit_after_the_event(world, monkeypatch):
     rid = booking(world, "2026-11-10")
     renter.post(f"/api/requests/{rid}/checkout")
     assert owner.post(f"/api/requests/{rid}/deposit/claim", json={"amount": 50, "reason": "x"}).status_code == 400
+    freeze(monkeypatch, at(2026, 11, 8, 1))
+    runner.hold_deposits()
     freeze(monkeypatch, at(2026, 11, 11))
     assert owner.post(f"/api/requests/{rid}/deposit/claim", json={"amount": 500, "reason": "x"}).status_code == 400
     r = owner.post(f"/api/requests/{rid}/deposit/claim", json={"amount": 50, "reason": "Vaso roto"})
@@ -168,10 +172,13 @@ def test_unclaimed_deposits_are_released_by_the_runner(world, monkeypatch):
     owner, box_id, renter = world
     rid = booking(world, "2026-11-10")
     renter.post(f"/api/requests/{rid}/checkout")
+    freeze(monkeypatch, at(2026, 11, 8, 1))
+    runner.hold_deposits()
     freeze(monkeypatch, at(2026, 11, 11))
-    assert runner.release_deposits() == 0
+    runner.release_deposits()
+    assert stored(rid).payment["deposit"]["status"] == "authorized"
     freeze(monkeypatch, at(2026, 11, 13))
-    assert runner.release_deposits() >= 1  # other tests leave paid bookings on the same date
+    runner.release_deposits()
     assert stored(rid).payment["deposit"]["status"] == "released"
 
 
