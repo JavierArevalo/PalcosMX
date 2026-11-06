@@ -7,3 +7,4 @@ palcos.db
 frontend/node_modules/
 frontend/dist/
 .env
+.vercel/
