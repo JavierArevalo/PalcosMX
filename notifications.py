@@ -229,3 +229,17 @@ def send_deposit_claimed_email(renter, box, rent_request, amount: float, reason:
         f"<p>Motivo: {reason}</p>"
         f"<p>El resto del depósito, si lo hay, queda liberado. Responde a este correo si no estás de acuerdo.</p>",
     )
+
+
+def send_stranded_payment_refunded_email(renter, box, rent_request, amount: float, reason: str) -> None:
+    why = ("el saldo ya se había cobrado a tu tarjeta" if reason == "balance_already_paid"
+           else "el palco ya no estaba disponible para esa fecha")
+    _send(
+        renter.email,
+        f"Pago reembolsado — {rent_request.date}",
+        f"<p>Hola {renter.name},</p>"
+        f"<p>Recibimos tu pago de <strong>{_mxn(amount)}</strong> por el palco "
+        f"({box.location_in_stadium or box.id}) el <strong>{rent_request.date}</strong>, pero {why}. "
+        f"Te lo reembolsamos completo; tu banco puede tardar unos días en reflejarlo.</p>"
+        f'<p><a href="{APP_BASE_URL}/mis-reservas">Ver Mis Reservas</a>.</p>',
+    )

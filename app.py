@@ -19,7 +19,7 @@ from datetime import timedelta
 from flask import Flask, request, jsonify, send_from_directory
 from db import db_session, init_db
 from models import Stadium, RentRequest
-from booking_engine import BookingEngine, MissingSocialMedia
+from booking_engine import BookingEngine, MissingSocialMedia, StrandedPayment
 import payments
 import auth
 import security
@@ -508,6 +508,13 @@ def api_checkout_confirm(request_id):
     d = request.json or {}
     try:
         return jsonify(request_to_json(engine.confirm_checkout(r.id, d["session_id"])))
+    except StrandedPayment as e:
+        # The refund already happened at Stripe, so its record must survive
+        # even though this is an error response (after_request would roll
+        # it back). Commit here, then tell the renter plainly.
+        db_session.commit()
+        return jsonify({"error": str(e), "refunded": True,
+                        "request": request_to_json(e.request)}), 409
     except (KeyError, ValueError) as e:
         return err(e)
 
@@ -567,8 +574,10 @@ def api_stripe_webhook():
         if request_id:
             try:
                 engine.confirm_checkout(request_id, session["id"])
+            except StrandedPayment:
+                print(f"[palcos] Webhook: payment for request {request_id} refunded (no longer bookable)")
             except ValueError as e:
-                # Already paid / not accepted anymore: nothing to do, but
+                # Already confirmed by the return URL: nothing to do, but
                 # tell Stripe we got it so it stops retrying.
                 print(f"[palcos] Webhook for request {request_id} ignored: {e}")
     return jsonify({"received": True})

@@ -245,7 +245,10 @@ function useCheckoutReturn() {
         toast.success("Pago confirmado — tu suite está reservada.");
         queryClient.invalidateQueries({ queryKey: ["myRequests"] });
       })
-      .catch((e) => toast.error(e instanceof Error ? e.message : "No se pudo confirmar el pago"));
+      .catch((e) => {
+        toast.error(e instanceof Error ? e.message : "No se pudo confirmar el pago");
+        queryClient.invalidateQueries({ queryKey: ["myRequests"] });
+      });
   }, [search, navigate, queryClient]);
 }
 

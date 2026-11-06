@@ -238,6 +238,30 @@ def confirm_checkout(checkout_session_id: str, rent_request) -> Optional[dict]:
     }
 
 
+def expire_checkout(checkout_session_id: Optional[str]) -> str:
+    """Close an open Checkout Session so the renter can't pay for something
+    that is no longer theirs (a rejected request, a balance the runner is
+    about to charge). Returns the session's resulting status: 'expired', or
+    'complete' when the renter had already paid — the caller must then
+    confirm (and possibly refund) that payment instead of ignoring it."""
+    if not checkout_session_id:
+        return "expired"
+    if not is_configured():
+        return "expired"
+    try:
+        stripe.checkout.Session.expire(checkout_session_id)
+        return "expired"
+    except stripe.InvalidRequestError:
+        try:
+            return stripe.checkout.Session.retrieve(checkout_session_id).status
+        except stripe.StripeError as e:
+            print(f"[palcos] Could not inspect checkout {checkout_session_id}: {e}")
+            return "unknown"
+    except stripe.StripeError as e:
+        print(f"[palcos] Could not expire checkout {checkout_session_id}: {e}")
+        return "unknown"
+
+
 def charge_saved_card(customer_id: str, payment_method_id: str, amount: float,
                       description: str, request_id: str, kind: str) -> dict:
     """Charge the saved card off-session (the balance). Returns

@@ -55,6 +55,16 @@ SOCIAL_MEDIA_REQUIRED_MESSAGE = ("Vincula al menos una red social antes de solic
                                  "Los propietarios la usan para conocer a quién le rentan.")
 
 
+class StrandedPayment(ValueError):
+    """A payment completed for a request that can no longer be booked (or a
+    balance that was already collected). It has been refunded; the message
+    tells the renter so."""
+    def __init__(self, request):
+        super().__init__("Este pago ya no correspondía a una reserva disponible; "
+                         "te lo reembolsamos completo.")
+        self.request = request
+
+
 class MissingSocialMedia(ValueError):
     """The account must link a social account before it can request a suite.
     A ValueError subclass so existing error handling still turns it into a
@@ -340,11 +350,12 @@ class BookingEngine:
         session, record the charge and move the booking along. Safe to call
         more than once."""
         request = self._get_request(request_id)
-        if request.status in ("paid", "completed"):
-            return request
-        if request.status not in ("accepted", "reserved"):
-            raise ValueError("Request must be accepted before payment can be submitted")
         pay = dict(request.payment or {})
+        payable = request.status in ("accepted", "reserved")
+        if request.status in ("paid", "completed") and pay.get("checkout_session_id") != checkout_session_id:
+            return request
+        if not payable and pay.get("checkout_session_id") != checkout_session_id:
+            raise ValueError("Request must be accepted before payment can be submitted")
         if pay.get("checkout_session_id") != checkout_session_id:
             if pay.get("checkout_session_id") is None:
                 return request  # already confirmed by the other path
@@ -352,6 +363,8 @@ class BookingEngine:
 
         details = payments.confirm_checkout(checkout_session_id, request)
         if details is None:
+            if not payable:
+                raise ValueError("Request must be accepted before payment can be submitted")
             raise payments.PaymentError("El pago aún no se ha completado.")
         kind = pay.pop("checkout_kind")
         amount = details["amount"] if details["amount"] is not None else pay.get("checkout_amount")
@@ -360,6 +373,16 @@ class BookingEngine:
         pay["payment_method_id"] = details["payment_method_id"]
         if details.get("customer_id"):
             pay["customer_id"] = details["customer_id"]
+
+        # Money that can't buy anything goes straight back: the request was
+        # rejected or cancelled while the renter was on Stripe's page, or the
+        # balance was already collected by the runner in the meantime.
+        balance_already_paid = kind == "balance" and pay.get("balance_status") == "paid"
+        if not payable or balance_already_paid:
+            self._refund_stranded(request, pay, kind, details["intent_id"], amount,
+                                  "request_not_payable" if not payable else "balance_already_paid")
+            raise StrandedPayment(request)
+
         self._record_charge(pay, kind, details["intent_id"], amount)
         request.payment = pay
         db_session.flush()
@@ -385,6 +408,19 @@ class BookingEngine:
             return request
         renter = self._get_user(request.renter_id)
         box = self._get_box(request.box_id)
+        if pay.get("checkout_kind") == "balance" and pay.get("checkout_session_id"):
+            # The renter may be paying the balance by card right now. Close
+            # that session before charging; if it already completed, that
+            # payment is the balance and no off-session charge is needed.
+            outcome = payments.expire_checkout(pay["checkout_session_id"])
+            if outcome == "complete":
+                return self.confirm_checkout(request.id, pay["checkout_session_id"])
+            if outcome != "expired":
+                return request  # unsure: try again on the next pass rather than risk a double charge
+            for key in ("checkout_session_id", "checkout_kind", "checkout_amount"):
+                pay.pop(key, None)
+            request.payment = pay
+            db_session.flush()
         result = payments.charge_saved_card(
             pay["customer_id"], pay.get("payment_method_id"), pay["balance"],
             f"Saldo de la reservación · solicitud {request.id}", request.id, "balance")
@@ -412,6 +448,7 @@ class BookingEngine:
         request = self._get_request(request_id)
         if request.status not in ("accepted", "reserved", "paid"):
             raise ValueError("Esta solicitud ya no se puede cancelar.")
+        self._close_open_checkout(request)
         pay = dict(request.payment or {})
         box = self._get_box(request.box_id)
         renter = self._get_user(request.renter_id)
@@ -495,6 +532,33 @@ class BookingEngine:
         return request
 
     # -- internals ---------------------------------------------------------
+
+    def _close_open_checkout(self, request: RentRequest) -> None:
+        """Expire a Checkout Session the renter may still have open. If it
+        turns out they already paid, leave the session recorded so the
+        confirmation path refunds it (see confirm_checkout)."""
+        pay = dict(request.payment or {})
+        session_id = pay.get("checkout_session_id")
+        if not session_id:
+            return
+        if payments.expire_checkout(session_id) == "complete":
+            return
+        for key in ("checkout_session_id", "checkout_kind", "checkout_amount"):
+            pay.pop(key, None)
+        request.payment = pay
+
+    def _refund_stranded(self, request: RentRequest, pay: dict, kind: str,
+                         intent_id: str, amount: float, reason: str) -> None:
+        done = payments.refund(intent_id, amount, request.id, reason)
+        refunds = list(pay.get("refunds", []))
+        refunds.append({**done, "charge_intent_id": intent_id, "kind": f"stranded_{kind}",
+                        "reason": reason, "at": payments.now().isoformat()})
+        pay["refunds"] = refunds
+        pay["refunded_total"] = payments.money(sum(r["amount"] for r in refunds))
+        request.payment = pay
+        db_session.flush()
+        notifications.send_stranded_payment_refunded_email(
+            self._get_user(request.renter_id), self._get_box(request.box_id), request, amount, reason)
 
     @staticmethod
     def _record_charge(pay: dict, kind: str, intent_id: str, amount: float) -> None:
@@ -652,6 +716,7 @@ class BookingEngine:
         request.status = "rejected"
         request.reject_reason = reason
         box.set_request_status(request_id, "rejected", reason)
+        self._close_open_checkout(request)
         db_session.flush()
 
         renter = self._get_user(request.renter_id)
