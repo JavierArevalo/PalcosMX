@@ -30,8 +30,8 @@ with Base44 touches). **Live at [palcos.onrender.com](https://palcos.onrender.co
 - [ ] Owner payouts — the owner's share is recorded as held on each paid
   request (`payment.owner_share`, `payout_status`); paying it out needs
   Stripe Connect onboarding and a transfer after the event.
-- [ ] Disputes — a `charge.dispute.created` webhook should freeze the
-  booking and notify the team; nothing handles it yet.
+- [x] Disputes — recorded from the Stripe webhook, payout frozen, admin
+  alerted; the booking decision stays manual.
 
 ## Single account model
 
@@ -80,8 +80,9 @@ repeats the confirmation for renters who close the tab. The rules live in
 |---|---|
 | Event more than 7 days away | 20% **reservation fee** now; the **balance** is charged to the saved card by `runner.py` 7 days before the event. Declined card → 3 days to pay the balance by card in Mis Reservas, then the booking is cancelled and the fee kept. |
 | Event within 7 days | Full price now. |
-| Price fully paid | A 20% **deposit** is held (uncaptured) on the card, released by the runner 2 days after the event unless the owner claims part of it from Solicitudes. |
-| Renter cancels | More than 7 days before: fee kept. Inside 7 days: 50% kept. Inside 48 h: no refund. Deposit always released. |
+| Accepted, not yet paid | The renter has 48 h to pay (24 h inside the 7-day window); then the acceptance expires and the owner can accept someone else. |
+| Price fully paid | A 20% **deposit** is held (uncaptured) on the card 2 days before the event, released by the runner 2 days after unless the owner claims part of it from Solicitudes with evidence; the renter gets 72 h to respond. |
+| Renter cancels | More than 7 days before: fee kept. Inside 7 days: 50% of the price kept. Inside 48 h: no refund. If less than that was paid, the difference is charged to the saved card. Deposit always released. |
 | Owner cancels | Everything refunded, deposit released, the date is freed (not republished). |
 
 | Variable | Effect |
@@ -89,6 +90,8 @@ repeats the confirmation for renters who close the tab. The rules live in
 | `STRIPE_SECRET_KEY` | Test-mode `sk_test_…` enables Stripe. Unset → payment is simulated (self-reported click), as before. |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret of a webhook endpoint pointed at `/api/stripe/webhook`. Optional; the return URL already confirms. |
 | `APP_BASE_URL` | Where Stripe sends the renter back (`/mis-reservas?checkout=…`). |
+| `CRON_SECRET` | Bearer Vercel Cron sends to `GET /api/cron/run`, the daily runner pass (`vercel.json`). Required for the job to run. |
+| `PALCOS_ADMIN_EMAIL` | Receives chargeback alerts and disputed deposit claims. |
 
 Test cards: `4242 4242 4242 4242` succeeds, `4000 0000 0000 3220` triggers
 3D Secure, any future expiry / any CVC. No real payouts to owners yet: the

@@ -229,9 +229,9 @@ account hitting the request gate (toast + banner). Prod-mode: after
    routes (`React.lazy`) and consider `manualChunks` for framer-motion
    and leaflet.
 7. **Payments, next layer** — the escrow lifecycle is in (fee, balance,
-   deposit, refunds). Still missing: owner payouts (Stripe Connect Express
-   onboarding + a transfer of `owner_share` after the event), the dispute
-   webhook, and running `runner.py` on a schedule on Vercel.
+   deposit, refunds, penalties, acceptance deadline, disputes, daily cron).
+   Still missing: owner payouts (Stripe Connect Express onboarding + a
+   transfer of `owner_share` after the event) and a payment ledger table.
 
 ## 8. Known quirks
 

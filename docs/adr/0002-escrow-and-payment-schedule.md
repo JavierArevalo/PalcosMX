@@ -33,6 +33,22 @@ near, and the deposit hold always sits inside its validity window.
 The numbers are knobs at the top of `payments.py` and are the product
 decision as of this date, not a technical constraint.
 
+## Amendments (2026-11-06, payments hardening)
+
+- Cutoffs are measured from the start of the event day in Mexico City.
+- The deposit is held 2 days before the event, not when the balance is
+  collected, so the hold outlives the event and the claim window.
+- The amount kept on cancellation is a share of the price, not of what was
+  paid: if only the fee is in hand, the difference is charged as a penalty
+  or recorded as owed. Letting the balance fail costs the same as cancelling.
+- An acceptance must be paid within 48 hours (24 inside the window) or it
+  expires and the owner can accept someone else.
+- A payment that completes after its request was superseded, rejected or
+  cancelled, or a balance that arrives after the runner collected it, is
+  refunded at once. Rejecting or cancelling expires the open Checkout.
+- Chargebacks are recorded and freeze the payout; deposit claims need
+  evidence and the renter has 72 hours to answer before a manual decision.
+
 ## Consequences
 
 - A declined balance charge gives the renter 3 days to pay by card through
