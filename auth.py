@@ -3,7 +3,9 @@ auth.py
 Session-based authentication + onboarding (roadmap Screens 1-2) for Palcos.
 
 - Passwords hashed with werkzeug (see models.User).
-- Identity lives in Flask's server-signed session cookie: user_id + role.
+- Identity lives in Flask's server-signed session cookie: just user_id.
+  Everything else (confirmed, owner profile status) is read from the
+  database on every request, so approvals/rejections apply immediately.
 - Email confirmation: a 6-digit code is generated at signup and emailed via
   notifications.py (real send if RESEND_API_KEY is set; otherwise printed
   and returned in the response as `demo_confirmation_code`, so local dev
@@ -22,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 
 import notifications
 from db import db_session
+from booking_engine import UNVERIFIED_OWNER_MESSAGE
 from models import User
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -60,18 +63,41 @@ def login_required(fn):
     return wrapper
 
 
-def role_required(role: str):
-    def decorator(fn):
-        @wraps(fn)
-        def wrapper(*args, **kwargs):
-            user = current_user()
-            if user is None:
-                return jsonify({"error": "Log in first"}), 401
-            if user.role != role:
-                return jsonify({"error": f"This action requires a {role} account"}), 403
-            return fn(*args, **kwargs)
-        return wrapper
-    return decorator
+def owner_required(fn):
+    """The account has started owner onboarding (any profile status except
+    rejected). Enough to manage suites; publishing needs verified_owner_required."""
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        user = current_user()
+        if user is None:
+            return jsonify({"error": "Log in first"}), 401
+        profile = user.owner_profile
+        if profile is None:
+            return jsonify({"error": "Activa tu perfil de propietario primero.",
+                            "needs_owner_profile": True}), 403
+        if not profile.can_create_boxes:
+            return jsonify({"error": "Tu perfil de propietario fue rechazado.",
+                            "owner_status": profile.status}), 403
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+def verified_owner_required(fn):
+    """Only verified owners may publish listings."""
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        user = current_user()
+        if user is None:
+            return jsonify({"error": "Log in first"}), 401
+        profile = user.owner_profile
+        if profile is None:
+            return jsonify({"error": "Activa tu perfil de propietario primero.",
+                            "needs_owner_profile": True}), 403
+        if not profile.is_verified:
+            return jsonify({"error": UNVERIFIED_OWNER_MESSAGE,
+                            "owner_status": profile.status}), 403
+        return fn(*args, **kwargs)
+    return wrapper
 
 
 def confirmed_required(fn):
@@ -90,23 +116,21 @@ def confirmed_required(fn):
 def _login(user: User) -> None:
     session.permanent = True  # cookie lives for app.permanent_session_lifetime (see app.py)
     session["user_id"] = user.id
-    session["role"] = user.role
 
 
 def _me_json(user: User) -> dict:
-    out = {
+    return {
         "id": user.id,
-        "role": user.role,
         "name": user.name,
         "email": user.email,
         "location": user.location,
         "social_media": user.social_media,
         "payment_method": user.payment_method,
         "confirmed": user.confirmed,
+        "preferences": user.preferences,
+        # null until the user starts owner onboarding; then {"status": ...}
+        "owner": user.owner_profile.to_dict() if user.owner_profile else None,
     }
-    if user.role == "renter":
-        out["preferences"] = user.preferences
-    return out
 
 
 def _new_confirmation_code(user: User) -> str:
@@ -133,28 +157,18 @@ def _confirmation_response(code: str) -> dict:
 
 @bp.post("/signup")
 def signup():
+    """One kind of account for everyone. A `role` field, if an old client
+    still sends one, is ignored. Social accounts are optional here; they
+    become required at the first rent request (see create_rent_request)."""
     d = request.json or {}
-    role = d.get("role")
-    if role not in ("owner", "renter"):
-        return jsonify({"error": "role must be 'owner' or 'renter'"}), 400
-
     missing = [f for f in ("name", "email", "password") if not d.get(f)]
     if missing:
         return jsonify({"error": f"Missing field(s): {', '.join(missing)}"}), 400
 
     social = {k: v for k, v in (d.get("social_media") or {}).items() if v}
-    # Roadmap: renters must link at least one social account so owners can
-    # vet who they're renting to.
-    if role == "renter" and not social:
-        return jsonify({"error": "Renters must link at least one social media account"}), 400
-
     try:
-        if role == "owner":
-            user = engine.create_owner_account(d["name"], d["email"], d["password"],
-                                               d.get("location", ""), social)
-        else:
-            user = engine.create_renter_account(d["name"], d["email"], d["password"],
-                                                d.get("location", ""), social)
+        user = engine.create_account(d["name"], d["email"], d["password"],
+                                     d.get("location", ""), social)
     except IntegrityError:
         db_session.rollback()
         return jsonify({"error": "An account with that email already exists"}), 409
@@ -185,6 +199,15 @@ def resend_code():
         return jsonify({"error": "Account is already confirmed"}), 400
     code = _new_confirmation_code(user)
     return jsonify(_confirmation_response(code))
+
+@bp.post("/owner-profile")
+@login_required
+def start_owner_profile():
+    """Start owner onboarding: creates the current user's owner profile as
+    `draft`, or returns the existing one. Safe to call repeatedly."""
+    engine.ensure_owner_profile(current_user().id)
+    return jsonify(_me_json(current_user()))
+
 
 @bp.post("/payment-method")
 @login_required
