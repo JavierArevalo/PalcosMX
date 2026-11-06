@@ -14,6 +14,7 @@ Frontend dev mode: `cd frontend && npm run dev` and open http://localhost:3000
 
 import os
 import secrets
+import datetime
 from datetime import timedelta
 
 from flask import Flask, request, jsonify, send_from_directory
@@ -101,37 +102,40 @@ def seed():
     for o in (owner_azteca, owner_monterrey, owner_jalisco):
         o.is_seed_data = True
 
+    def in_days(days):
+        return (datetime.date.today() + timedelta(days=days)).isoformat()
+
     # Each tuple: (owner, stadium, capacity, location_in_stadium, description, listing_date, price, event_description)
     box_specs = [
         # Estadio Azteca — 4 palcos, cada uno en una ubicación distinta
         (owner_azteca, azteca, 12, "Ala Norte, Nivel 3", "Suite íntima con frente de cristal",
-         "2026-09-14", 6500, "Clásico de Liga MX"),
+         in_days(21), 6500, "Clásico de Liga MX"),
         (owner_azteca, azteca, 20, "Ala Sur, Nivel 2", "Palco con terraza al aire libre",
-         "2026-09-21", 9800, "Eliminatoria de Concacaf"),
+         in_days(28), 9800, "Eliminatoria de Concacaf"),
         (owner_azteca, azteca, 35, "Ala Oriente, Nivel 4", "Suite de hospitalidad con bar privado",
-         "2026-10-05", 15000, "Amistoso internacional del Tri"),
+         in_days(42), 15000, "Amistoso internacional del Tri"),
         (owner_azteca, azteca, 50, "Ala Poniente, Nivel 5 — Presidencial", "Suite de máximo nivel con personal dedicado",
-         "2026-10-12", 19500, "Partido de preparación al Mundial"),
+         in_days(49), 19500, "Partido de preparación al Mundial"),
 
         # Estadio de Monterrey — 4 palcos, cada uno en una ubicación distinta
         (owner_monterrey, monterrey, 10, "Terraza Norte, Nivel 1", "Suite acogedora con gran visibilidad",
-         "2026-09-18", 5200, "Partido de liga de Rayados"),
+         in_days(25), 5200, "Partido de liga de Rayados"),
         (owner_monterrey, monterrey, 18, "Terraza Sur, Nivel 2", "Suite familiar con sala lounge",
-         "2026-09-25", 8700, "Clásico Regiomontano"),
+         in_days(32), 8700, "Clásico Regiomontano"),
         (owner_monterrey, monterrey, 28, "Terraza Oriente, Nivel 3", "Suite con balcón exterior",
-         "2026-10-02", 12500, "Partido de Liguilla"),
+         in_days(39), 12500, "Partido de Liguilla"),
         (owner_monterrey, monterrey, 45, "Terraza Poniente, Nivel 4 — Skybox", "Skybox premium con catering completo",
-         "2026-10-09", 18000, "Partido de Copa de Campeones"),
+         in_days(46), 18000, "Partido de Copa de Campeones"),
 
         # Estadio Jalisco — 4 palcos, cada uno en una ubicación distinta
         (owner_jalisco, jalisco, 14, "Tribuna Norte, Nivel 1", "Suite clásica, cerca de la cancha",
-         "2026-09-16", 5900, "Partido de liga de Chivas"),
+         in_days(23), 5900, "Partido de liga de Chivas"),
         (owner_jalisco, jalisco, 22, "Tribuna Sur, Nivel 2", "Suite con servicio de bar dedicado",
-         "2026-09-23", 9500, "Clásico Tapatío"),
+         in_days(30), 9500, "Clásico Tapatío"),
         (owner_jalisco, jalisco, 32, "Tribuna Oriente, Nivel 3", "Suite envolvente con dos pantallas",
-         "2026-09-30", 13800, "Cuartos de final de Copa MX"),
+         in_days(37), 13800, "Cuartos de final de Copa MX"),
         (owner_jalisco, jalisco, 50, "Tribuna Poniente, Nivel 4 — Suite VIP", "Suite VIP en lo alto del estadio, entrada de gala",
-         "2026-10-07", 20000, "Amistoso internacional"),
+         in_days(44), 20000, "Amistoso internacional"),
     ]
 
     boxes = []

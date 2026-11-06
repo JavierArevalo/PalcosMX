@@ -151,6 +151,7 @@ class BookingEngine:
             raise ValueError(REJECTED_OWNER_MESSAGE)
         if owner_profile is None or not owner_profile.is_verified:
             raise ValueError(UNVERIFIED_OWNER_MESSAGE)
+        self._require_upcoming(date)
         listing = box.add_listing(date, price, capacity, description)
         db_session.flush()
         return listing
@@ -189,6 +190,7 @@ class BookingEngine:
         Owners vet renters through their social accounts, so the account
         must have linked at least one before its first request (this used
         to be a signup requirement; it moved here so signup stays simple)."""
+        self._require_upcoming(date)
         renter = self._get_user(renter_id)
         box = self._get_box(box_id)
         if box.owner_id == renter_id:
@@ -499,6 +501,11 @@ class BookingEngine:
     # -- internals ---------------------------------------------------------
 
     @staticmethod
+    def _require_upcoming(date: str) -> None:
+        if date < payments.today():
+            raise ValueError("Esta fecha ya pasó.")
+
+    @staticmethod
     def _record_charge(pay: dict, kind: str, intent_id: str, amount: float) -> None:
         charges = list(pay.get("charges", []))
         charges.append({"kind": kind, "intent_id": intent_id, "amount": payments.money(amount),
@@ -626,6 +633,7 @@ class BookingEngine:
         now — only one request can be 'accepted' at a time per box/date,
         since only one can go on to actually pay."""
         request = self._get_request(request_id)
+        self._require_upcoming(request.date)
         box = self._get_box(request.box_id)
         request.status = "accepted"
         box.set_request_status(request_id, "accepted")
@@ -661,10 +669,11 @@ class BookingEngine:
         return request
 
     def available_boxes(self, stadium_id: Optional[str] = None) -> list[dict]:
-        """Available boxes(): queries all boxes to see which dates are
-        available, sorted by date then stadium, for use in the renter feed."""
+        """Available boxes(): queries all boxes to see which upcoming dates
+        are available, sorted by date then stadium, for use in the renter feed."""
         stmt = (select(Listing, PrivateBox)
                 .join(PrivateBox, Listing.box_id == PrivateBox.id)
+                .where(Listing.date >= payments.today())
                 .order_by(Listing.date, PrivateBox.stadium_id))
         if stadium_id:
             stmt = stmt.where(PrivateBox.stadium_id == stadium_id)
