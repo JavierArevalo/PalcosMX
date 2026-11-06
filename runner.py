@@ -41,7 +41,7 @@ engine = BookingEngine()
 
 
 def _now_iso() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+    return payments.now().isoformat()  # one clock for every money rule (tests pin it)
 
 
 def notify_new_requests() -> int:
@@ -78,7 +78,7 @@ def send_reminders() -> int:
 
 
 def auto_reject_stale() -> int:
-    cutoff = (datetime.datetime.now(datetime.timezone.utc) - AUTO_REJECT_GRACE).isoformat()
+    cutoff = (payments.now() - AUTO_REJECT_GRACE).isoformat()
     stale = db_session.query(RentRequest).filter(
         RentRequest.status == "pending",
         RentRequest.reminder_sent_at.is_not(None),
@@ -130,8 +130,7 @@ def cancel_unpaid_balances() -> int:
 
 def release_deposits() -> int:
     """Unclaimed deposit holds are released DEPOSIT_RELEASE_DAYS after the event."""
-    cutoff = (datetime.datetime.now(datetime.timezone.utc)
-              - datetime.timedelta(days=payments.DEPOSIT_RELEASE_DAYS))
+    cutoff = payments.now() - datetime.timedelta(days=payments.DEPOSIT_RELEASE_DAYS)
     done = db_session.query(RentRequest).filter(RentRequest.status.in_(["paid", "completed"])).all()
     to_release = [r for r in done
                   if ((r.payment or {}).get("deposit") or {}).get("status") == "authorized"
