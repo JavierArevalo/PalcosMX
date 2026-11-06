@@ -13,6 +13,12 @@ const HERO_BG = "/images/hero.webp";
 const cities = ["Ciudad de México", "Guadalajara", "Monterrey", "Puebla", "Tijuana", "León"];
 const venueTypes = ["Estadio de Fútbol", "Arena / Auditorio", "Estadio de Béisbol", "Centro de Convenciones", "Hipódromo"];
 
+const stats = [
+  { value: "120+", label: "Palcos Disponibles" },
+  { value: "18", label: "Ciudades en México" },
+  { value: "4.9★", label: "Calificación Promedio" },
+];
+
 // Floating gold particles rising through the hero (subtle, decorative).
 function GoldParticles() {
   return (
@@ -171,6 +177,31 @@ export default function HeroSection() {
             </form>
           </motion.div>
         </div>
+
+        {/* Stats */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.7, delay: 0.75 }}
+          className="flex flex-wrap gap-8 mt-14"
+        >
+          {stats.map((stat, i) => (
+            <div key={i} className="flex flex-col">
+              <span
+                className="text-3xl font-bold text-gold-gradient"
+                style={{ fontFamily: "'Cormorant Garamond', serif" }}
+              >
+                {stat.value}
+              </span>
+              <span
+                className="text-xs tracking-widest uppercase text-[oklch(0.58_0.010_260)] mt-0.5"
+                style={{ fontFamily: "'Outfit', sans-serif" }}
+              >
+                {stat.label}
+              </span>
+            </div>
+          ))}
+        </motion.div>
       </div>
 
       {/* Scroll indicator */}

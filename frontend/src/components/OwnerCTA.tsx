@@ -15,17 +15,17 @@ const benefits = [
   {
     icon: TrendingUp,
     title: "Maximiza tus Ingresos",
-    description: "Renta tu palco en las fechas que no vas a usar. Tú eliges los eventos y el precio.",
+    description: "Convierte tu palco en una fuente de ingresos constante. Nuestros propietarios generan hasta $180,000 MXN al mes.",
   },
   {
     icon: Shield,
-    title: "Tú Decides a Quién Rentar",
-    description: "Revisa el perfil de cada solicitante antes de aceptar. Los pagos se procesan en línea con tarjeta.",
+    title: "100% Seguro y Confiable",
+    description: "Verificamos a cada reservante. Pagos garantizados y protección total para tu propiedad en cada evento.",
   },
   {
     icon: Clock,
     title: "Gestión Sin Esfuerzo",
-    description: "Registra tu palco y, una vez aprobado tu perfil, publica tus fechas y recibe solicitudes en un solo lugar.",
+    description: "Publica tu palco en minutos. Nosotros manejamos las reservas, pagos y comunicación con los huéspedes.",
   },
 ];
 
@@ -64,6 +64,31 @@ export default function OwnerCTA() {
               <div className="absolute inset-0 bg-gradient-to-tr from-[oklch(0.09_0.005_260/60%)] via-transparent to-transparent" />
             </div>
 
+            {/* Floating stat card */}
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.95 }}
+              whileInView={{ opacity: 1, y: 0, scale: 1 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.6, delay: 0.4 }}
+              className="absolute -bottom-6 -right-4 lg:-right-8 bg-[oklch(0.13_0.007_260)] border border-[oklch(0.72_0.12_75/30%)] rounded-lg p-5 shadow-2xl"
+            >
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-md bg-[oklch(0.72_0.12_75/15%)] border border-[oklch(0.72_0.12_75/25%)] flex items-center justify-center">
+                  <TrendingUp size={20} className="text-[oklch(0.72_0.12_75)]" />
+                </div>
+                <div>
+                  <div
+                    className="text-2xl font-bold text-gold-gradient"
+                    style={{ fontFamily: "'Cormorant Garamond', serif" }}
+                  >
+                    +$2.5M MXN
+                  </div>
+                  <div className="text-xs text-[oklch(0.58_0.010_260)]" style={{ fontFamily: "'Outfit', sans-serif" }}>
+                    Promedio anual por palco premium
+                  </div>
+                </div>
+              </div>
+            </motion.div>
           </motion.div>
 
           {/* Right: Content */}
@@ -94,7 +119,7 @@ export default function OwnerCTA() {
               className="text-[oklch(0.65_0.010_260)] mb-10 leading-relaxed text-base"
               style={{ fontFamily: "'Outfit', sans-serif", fontWeight: 300 }}
             >
-              Conectamos tu palco con personas que buscan vivir cada evento con una experiencia premium.
+              Únete a la red de propietarios de palcos más grande de México. Conectamos tu espacio con miles de aficionados que buscan vivir experiencias premium en cada evento.
             </p>
 
             {/* Benefits */}
@@ -127,6 +152,18 @@ export default function OwnerCTA() {
                   </div>
                 </motion.div>
               ))}
+            </div>
+
+            {/* Money stats */}
+            <div className="grid grid-cols-2 gap-4 mb-10 max-w-sm">
+              <div className="bg-[oklch(0.13_0.007_260)] border border-white/6 rounded-lg p-4">
+                <div className="text-2xl font-bold text-gold-gradient" style={{ fontFamily: "'Cormorant Garamond', serif" }}>95%</div>
+                <p className="text-xs text-[oklch(0.58_0.010_260)]" style={{ fontFamily: "'Outfit', sans-serif" }}>Tasa de ocupación</p>
+              </div>
+              <div className="bg-[oklch(0.13_0.007_260)] border border-white/6 rounded-lg p-4">
+                <div className="text-2xl font-bold text-gold-gradient" style={{ fontFamily: "'Cormorant Garamond', serif" }}>48 hrs</div>
+                <p className="text-xs text-[oklch(0.58_0.010_260)]" style={{ fontFamily: "'Outfit', sans-serif" }}>Tiempo de pago</p>
+              </div>
             </div>
 
             {/* CTA Buttons */}

@@ -5,7 +5,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { motion } from "framer-motion";
-import { Mail, MapPin, Instagram, Twitter, Linkedin, Send, ArrowRight } from "lucide-react";
+import { Mail, Phone, MapPin, Instagram, Twitter, Linkedin, Send, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import { HashLink } from "@/components/HashLink";
 
@@ -192,6 +192,7 @@ export default function Footer() {
               <div className="space-y-3 mb-6">
                 {[
                   { icon: Mail, text: "hola@palcos.mx" },
+                  { icon: Phone, text: "+52 (55) 1234-5678" },
                   { icon: MapPin, text: "Ciudad de México, México" },
                 ].map((item, i) => (
                   <div key={i} className="flex items-center gap-3">
@@ -281,7 +282,7 @@ export default function Footer() {
       <div className="border-t border-white/6 py-6">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p className="text-xs text-[oklch(0.35_0.006_260)]" style={{ fontFamily: "'Outfit', sans-serif" }}>
-            © {new Date().getFullYear()} Palcos. Todos los derechos reservados.
+            © 2025 Palcos. Todos los derechos reservados.
           </p>
           <div className="flex gap-6">
             {footerLinks.legal.map((link) => (
