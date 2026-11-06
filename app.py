@@ -20,6 +20,7 @@ from flask import Flask, request, jsonify, send_from_directory
 from db import db_session, init_db
 from models import Stadium, RentRequest
 from booking_engine import BookingEngine, MissingSocialMedia
+import payments
 import auth
 from auth import (current_user, login_required, confirmed_required,
                   owner_required, verified_owner_required)
@@ -482,16 +483,71 @@ def api_reject(request_id):
         engine.reject_booking(r.id, d.get("reason", "El propietario retiró su publicación."))))
 
 
-@app.post("/api/requests/<request_id>/payment")
+@app.post("/api/requests/<request_id>/checkout")
 @login_required
 @confirmed_required
-def api_payment(request_id):
+def api_checkout(request_id):
+    """Start paying: returns {"url": <Stripe Checkout URL>, "request": ...}.
+    Without Stripe configured the payment is simulated and url is null."""
+    r, error = _renters_request_or_error(request_id)
+    if error:
+        return error
+    try:
+        url, r = engine.start_checkout(r.id)
+        return jsonify({"url": url, "request": request_to_json(r)})
+    except ValueError as e:  # includes payments.PaymentError
+        return err(e)
+
+
+@app.post("/api/requests/<request_id>/checkout/confirm")
+@login_required
+@confirmed_required
+def api_checkout_confirm(request_id):
+    """The renter is back from Stripe: verify the session and lock the date."""
     r, error = _renters_request_or_error(request_id)
     if error:
         return error
     d = request.json or {}
     try:
-        r = engine.submit_payment(r.id, d.get("provider", "stripe"), d.get("token", "tok_demo"),
+        return jsonify(request_to_json(engine.confirm_checkout(r.id, d["session_id"])))
+    except (KeyError, ValueError) as e:
+        return err(e)
+
+
+@app.post("/api/stripe/webhook")
+def api_stripe_webhook():
+    """Stripe → us. Belt and braces for the return-URL confirmation: locks
+    the booking even if the renter closed the tab before coming back.
+    Needs STRIPE_WEBHOOK_SECRET; unverified payloads are rejected."""
+    try:
+        event = payments.parse_webhook(request.get_data(), request.headers.get("Stripe-Signature", ""))
+    except ValueError as e:
+        return err(e, 400)
+    if event["type"] == "checkout.session.completed":
+        session = event["data"]["object"]
+        request_id = (session.get("metadata") or {}).get("request_id")
+        if request_id:
+            try:
+                engine.confirm_checkout(request_id, session["id"])
+            except ValueError as e:
+                # Already paid / not accepted anymore: nothing to do, but
+                # tell Stripe we got it so it stops retrying.
+                print(f"[palcos] Webhook for request {request_id} ignored: {e}")
+    return jsonify({"received": True})
+
+
+@app.post("/api/requests/<request_id>/payment")
+@login_required
+@confirmed_required
+def api_payment(request_id):
+    """Legacy simulated payment (self-reported). Refused once Stripe is
+    configured — see api_checkout."""
+    r, error = _renters_request_or_error(request_id)
+    if error:
+        return error
+    d = request.json or {}
+    try:
+        r = engine.submit_payment(r.id, d.get("provider", "simulated"), d.get("token", "tok_demo"),
                                    float(d["amount"]), float(d["deposit"]))
         return jsonify(request_to_json(r))
     except (KeyError, ValueError) as e:

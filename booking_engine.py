@@ -25,6 +25,7 @@ from typing import Optional
 from sqlalchemy import select
 
 import notifications
+import payments
 from db import db_session
 from models import (
     new_id, PrivateBox, Stadium, User, OwnerProfile, Listing, BookingRecord,
@@ -258,9 +259,61 @@ class BookingEngine:
 
     def submit_payment(self, request_id: str, provider: str, token: str,
                         amount: float, deposit: float) -> RentRequest:
-        """Submit payment(): once a request is approved, renter is prompted
-        to submit payment + deposit via a 3rd party payment app."""
+        """Submit payment(): the simulated, self-reported flow. Only allowed
+        while Stripe isn't configured — with Stripe, use start_checkout /
+        confirm_checkout so the booking is locked by a verified charge."""
+        if payments.is_configured():
+            raise ValueError("El pago se realiza con tarjeta a través de Stripe.")
         return self.process_payment(request_id, provider, token, amount, deposit)
+
+    def start_checkout(self, request_id: str) -> tuple[Optional[str], RentRequest]:
+        """Begin paying an accepted request. With Stripe configured, creates
+        a Checkout Session and returns its URL for the renter to be sent to
+        (the request stays 'accepted' until confirm_checkout). Without it,
+        falls back to the simulated payment and returns (None, paid request)."""
+        request = self._get_request(request_id)
+        if request.status == "paid":
+            return None, request
+        if request.status != "accepted":
+            raise ValueError("Request must be accepted before payment can be submitted")
+
+        if not payments.is_configured():
+            return None, self.process_payment(
+                request_id, "simulated", "tok_demo", request.price,
+                payments.deposit_for(request.price))
+
+        renter = self._get_user(request.renter_id)
+        box = self._get_box(request.box_id)
+        stadium = self.get_stadium(box.stadium_id)
+        started = payments.start_checkout(request, renter, box, stadium.name if stadium else "")
+        # Reassign (JSON column): remember the session so confirm can check it.
+        request.payment = {
+            "provider": "stripe",
+            "status": "checkout_pending",
+            "checkout_session_id": started["checkout_session_id"],
+            "customer_id": started["customer_id"],
+        }
+        db_session.flush()
+        return started["url"], request
+
+    def confirm_checkout(self, request_id: str, checkout_session_id: str) -> RentRequest:
+        """Finish paying: verify the Checkout Session with Stripe, authorize
+        the deposit hold and lock the booking (process_payment). Safe to
+        call more than once — the renter's return and the webhook both do."""
+        request = self._get_request(request_id)
+        if request.status == "paid":
+            return request
+        if request.status != "accepted":
+            raise ValueError("Request must be accepted before payment can be submitted")
+        pending = (request.payment or {}).get("checkout_session_id")
+        if pending and pending != checkout_session_id:
+            raise payments.PaymentError("La sesión de pago no corresponde a esta solicitud.")
+
+        details = payments.confirm_checkout(checkout_session_id, request)
+        if details is None:
+            raise payments.PaymentError("El pago aún no se ha completado.")
+        return self.process_payment(request_id, details["provider"], details["token"],
+                                    details["amount"], details["deposit"], details)
 
     def get_instructions(self, request_id: str) -> str:
         """Get instructions(): once approved & paid, send instructions on
@@ -361,10 +414,12 @@ class BookingEngine:
         return request
 
     def process_payment(self, request_id: str, provider: str, token: str,
-                         amount: float, deposit: float) -> RentRequest:
-        """Once a request is accepted, the renter submits payment + deposit
-        (deposit should be >= rent price, standard or owner-decided).
-        Money is conceptually held in escrow until the visit completes.
+                         amount: float, deposit: float,
+                         details: Optional[dict] = None) -> RentRequest:
+        """Record a completed payment: the rent is paid and the deposit
+        (20% of the price with Stripe) is held as an authorization until the
+        visit completes. `details` carries provider specifics (Stripe ids,
+        deposit hold status) and is merged into the stored payment.
 
         This is the point the date is truly locked in, so it's also when
         every other request for the same box/date — pending or a stale
@@ -373,10 +428,13 @@ class BookingEngine:
         request = self._get_request(request_id)
         if request.status != "accepted":
             raise ValueError("Request must be accepted before payment can be submitted")
-        if deposit < amount:
-            raise ValueError("Deposit should be at least the rental price")
+        if amount < request.price:
+            raise ValueError("Payment is less than the listing price")
+        if deposit < 0:
+            raise ValueError("Deposit can't be negative")
 
         request.payment = {
+            **(details or {}),
             "provider": provider,
             "token": token,
             "amount": amount,
