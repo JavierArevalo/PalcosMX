@@ -19,5 +19,6 @@ RUN uv sync --frozen
 COPY . .
 COPY --from=frontend-build /app/frontend/dist ./frontend/dist
 
+ENV PALCOS_ENV=production
 EXPOSE 5050
 CMD ["sh", "-c", "uv run gunicorn app:app --bind 0.0.0.0:${PORT:-5050}"]

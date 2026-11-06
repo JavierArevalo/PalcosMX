@@ -32,7 +32,7 @@ type LoginValues = z.infer<typeof loginSchema>;
 const signupSchema = z.object({
   name: z.string().min(1, "Ingresa tu nombre completo"),
   email: z.string().email("Correo inválido"),
-  password: z.string().min(2, "Contraseña demasiado corta"),
+  password: z.string().min(8, "Usa al menos 8 caracteres").max(128, "Usa máximo 128 caracteres"),
   location: z.string().optional(),
 });
 type SignupValues = z.infer<typeof signupSchema>;

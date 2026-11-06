@@ -524,3 +524,27 @@ class RentRequest(Base):
     respond_by: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     owner_notified_at: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     reminder_sent_at: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+
+
+# ---------------------------------------------------------------------------
+# Auth security
+# ---------------------------------------------------------------------------
+
+class AuthThrottle(Base):
+    """Attempt counters shared by every server instance. Keys are HMACs, so
+    emails and IP addresses aren't stored. See throttle.py."""
+    __tablename__ = "auth_throttles"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer)
+    reset_at: Mapped[float] = mapped_column(Float, index=True)  # Unix time
+
+
+class ConfirmationCode(Base):
+    """The current signup code for an unconfirmed account, stored hashed."""
+    __tablename__ = "confirmation_codes"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"),
+                                         primary_key=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[float] = mapped_column(Float)  # Unix time
