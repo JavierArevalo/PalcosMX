@@ -21,6 +21,7 @@ from flask import Flask, request, jsonify, send_from_directory
 from db import db_session, init_db
 from models import Stadium, RentRequest
 from booking_engine import BookingEngine, MissingSocialMedia
+import ledger
 import payments
 import auth
 import security
@@ -575,6 +576,7 @@ def api_stripe_webhook():
                 # Already paid / not accepted anymore: nothing to do, but
                 # tell Stripe we got it so it stops retrying.
                 print(f"[palcos] Webhook for request {request_id} ignored: {e}")
+            ledger.record_unapplied(request_id, session)
     return jsonify({"received": True})
 
 

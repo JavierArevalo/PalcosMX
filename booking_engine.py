@@ -24,6 +24,7 @@ from typing import Optional
 
 from sqlalchemy import func, select
 
+import ledger
 import notifications
 import payments
 from db import db_session
@@ -365,6 +366,7 @@ class BookingEngine:
         if details.get("customer_id"):
             pay["customer_id"] = details["customer_id"]
         self._record_charge(pay, kind, details["intent_id"], amount)
+        ledger.record(request, kind, amount, details["intent_id"])
         request.payment = pay
         db_session.flush()
 
@@ -394,12 +396,15 @@ class BookingEngine:
             f"Saldo de la reservación · solicitud {request.id}", request.id, "balance")
         if result["status"] == "succeeded":
             self._record_charge(pay, "balance", result["intent_id"], pay["balance"])
+            ledger.record(request, "balance", pay["balance"], result["intent_id"])
             pay["balance_status"] = "paid"
             request.payment = pay
             db_session.flush()
             self._settle(request)
             notifications.send_balance_charged_email(renter, box, request)
         else:
+            ledger.record(request, "balance", pay["balance"], result["intent_id"],
+                          status=result["status"])
             already_asked = pay.get("balance_status") == "action_required"
             pay["balance_status"] = "action_required"
             pay["balance_failure"] = result["status"]
@@ -433,11 +438,13 @@ class BookingEngine:
             done = payments.refund(charge["intent_id"], part, request.id, f"cancelled_by_{cancelled_by}")
             refunds.append({**done, "charge_intent_id": charge["intent_id"], "kind": charge["kind"],
                             "at": payments.now().isoformat()})
+            ledger.record(request, "refund", done["amount"], done["refund_id"])
             to_refund = payments.money(to_refund - part)
         deposit = dict(pay.get("deposit") or {})
         if deposit.get("status") == "authorized":
             payments.release_deposit(deposit.get("intent_id"))
             deposit["status"] = "released"
+            ledger.record(request, "deposit_release", deposit["amount"], deposit["intent_id"])
         pay.update({
             "refunds": refunds,
             "refunded_total": payments.money(sum(r["amount"] for r in refunds)),
@@ -475,6 +482,7 @@ class BookingEngine:
         if amount <= 0 or amount > deposit["amount"]:
             raise ValueError(f"El monto debe estar entre $1 y ${deposit['amount']:,.2f} MXN.")
         captured = payments.capture_deposit(deposit["intent_id"], amount)
+        ledger.record(request, "deposit_capture", captured, deposit["intent_id"], note=reason.strip())
         deposit.update({"status": "captured", "captured_amount": captured, "claim_reason": reason.strip(),
                         "claimed_at": payments.now().isoformat()})
         pay["deposit"] = deposit
@@ -493,6 +501,7 @@ class BookingEngine:
             payments.release_deposit(deposit.get("intent_id"))
             deposit["status"] = "released"
             deposit["released_at"] = payments.now().isoformat()
+            ledger.record(request, "deposit_release", deposit["amount"], deposit["intent_id"])
             pay["deposit"] = deposit
             request.payment = pay
             db_session.flush()
@@ -522,6 +531,9 @@ class BookingEngine:
                                          deposit.get("amount", 0.0), request.id)
             deposit.update({"intent_id": held["intent_id"], "status": held["status"],
                             "held_at": payments.now().isoformat()})
+            if held["status"] != "not_required":
+                ledger.record(request, "deposit_hold", deposit["amount"], held["intent_id"],
+                              status=held["status"])
             pay["deposit"] = deposit
         pay["paid_at"] = payments.now().isoformat()
         request.payment = pay
