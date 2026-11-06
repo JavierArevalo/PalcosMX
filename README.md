@@ -20,17 +20,15 @@ with Base44 touches). **Live at [palcos.onrender.com](https://palcos.onrender.co
   (see "Single account model" below).
 - [ ] Drop the legacy `role` column on `users`. Nothing reads it anymore;
   it's kept so a rollback to the previous deployment still works.
-- [ ] Real payment confirmation mechanism — `process_payment()` is the
-  Stripe integration point. This got more load-bearing than it used to
-  be: the renter's "Marcar Pago Completado" button is just a
-  self-reported click with no actual payment verification behind it, but
-  it's now also what triggers auto-rejecting every competing request for
-  that box/date (see "What changed most recently"). Nothing currently
-  stops a renter from clicking it without actually paying, which would
-  incorrectly lock out other legitimate renters for that date. Needs a
-  real confirmation signal (a successful charge, a webhook from the
-  payment provider, etc.) in place of the click before this matters for
-  anything beyond a demo.
+- [x] Real payment confirmation mechanism — done with Stripe Checkout (see
+  "Payments"). With `STRIPE_SECRET_KEY` set, a booking is locked only after
+  Stripe confirms the charge; the self-reported "Marcar Pago Completado"
+  click only exists as the fallback when Stripe isn't configured.
+- [ ] Deposit lifecycle — the 20% deposit is held as a card authorization at
+  payment time, but nothing releases or captures it yet (`payments.
+  release_deposit` / `capture_deposit` exist, nothing calls them), and card
+  holds expire after ~7 days, before most events. Needs a re-authorization
+  or charge-and-refund strategy, plus owner payouts (Stripe Connect).
 
 ## Single account model
 
@@ -64,6 +62,27 @@ uv run python scripts/approve_owner.py <email> --show       # inspect
 The status is read from the database on every request, so a decision takes
 effect on the user's next click. See `docs/adr/0001-single-account-model.md`
 for why and `GLOSSARY.md` for the vocabulary.
+
+## Payments
+
+Renters pay through [Stripe Checkout](https://stripe.com/docs/payments/checkout)
+(hosted page, MXN). "Pagar con tarjeta" in `/mis-reservas` asks the API for a
+Checkout URL, Stripe takes the payment for the listing price and brings the
+renter back; the API verifies the session with Stripe, places a **20%
+deposit hold** (an uncaptured PaymentIntent on the same card) and only then
+marks the request paid and locks the date. `POST /api/stripe/webhook`
+(`checkout.session.completed`) does the same confirmation for renters who
+close the tab before coming back.
+
+| Variable | Effect |
+|---|---|
+| `STRIPE_SECRET_KEY` | Test-mode `sk_test_…` enables Stripe. Unset → payment is simulated (self-reported click), as before. |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret of a webhook endpoint pointed at `/api/stripe/webhook`. Optional; the return URL already confirms. |
+| `APP_BASE_URL` | Where Stripe sends the renter back (`/mis-reservas?checkout=…`). |
+
+Test cards: `4242 4242 4242 4242` succeeds, `4000 0000 0000 3220` triggers
+3D Secure, any future expiry / any CVC. No real payouts to owners yet: the
+whole amount lands on the platform's Stripe account (see "Next steps").
 
 ## Owner demo accounts
 
@@ -255,6 +274,8 @@ delete the seeded rows directly).
   than through `runner.py` since it's needed right away), login/logout/me.
   Identity lives in a server-signed session cookie (7-day persistence);
   set `PALCOS_SECRET_KEY` in the environment for anything beyond local dev.
+- `payments.py` — Stripe: Checkout Session creation, verification on
+  return/webhook, the deposit hold, and the simulated fallback switch.
 - `notifications.py` — outbound emails: the signup/resend confirmation
   code (sent inline from `auth.py`) and the rent-request lifecycle emails
   (sent by `runner.py`) via Resend; simulated (printed) without an API key.
@@ -300,8 +321,9 @@ delete the seeded rows directly).
 
 ## Notes on what's simplified for the prototype
 
-- Payments are simulated (no real Stripe calls); `process_payment()` is the
-  place to wire in a real payment provider.
+- Payments use Stripe Checkout in test mode when `STRIPE_SECRET_KEY` is
+  set, and are simulated otherwise (see "Payments"). Owner payouts, deposit
+  release/capture and re-authorization are not built.
 - `POST /api/stadiums` is unauthenticated (there's no admin role yet).
 - `preferred_teams` is collected and stored but not yet used in
   `suggest_stadium()` scoring.
