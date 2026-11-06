@@ -18,9 +18,11 @@ rather than mutating it, or the change silently won't persist.
 from __future__ import annotations
 import uuid
 import datetime
+from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import String, Integer, Float, Boolean, Text, JSON, ForeignKey
+from sqlalchemy import (String, Integer, Float, Boolean, Text, JSON, ForeignKey, Numeric,
+                        UniqueConstraint)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -524,6 +526,28 @@ class RentRequest(Base):
     respond_by: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     owner_notified_at: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     reminder_sent_at: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+
+
+class PaymentTransaction(Base):
+    """One money movement, written by ledger.py and never changed afterwards
+    (except an unapplied payment being applied). See ledger.py."""
+    __tablename__ = "payment_transactions"
+    __table_args__ = (UniqueConstraint("kind", "provider_id", name="uq_payment_kind_provider_id"),)
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
+    rent_request_id: Mapped[str] = mapped_column(ForeignKey("rent_requests.id"), index=True)
+    renter_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    box_id: Mapped[str] = mapped_column(ForeignKey("boxes.id"), index=True)
+    # reservation | full | balance | checkout | refund | deposit_hold | deposit_capture | deposit_release
+    kind: Mapped[str] = mapped_column(String(20))
+    # succeeded | authorized | unapplied, or Stripe's failure code
+    status: Mapped[str] = mapped_column(String(40))
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    currency: Mapped[str] = mapped_column(String(3))
+    provider: Mapped[str] = mapped_column(String(20))  # stripe | simulated
+    provider_id: Mapped[Optional[str]] = mapped_column(String, nullable=True, index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(String, default=utcnow_iso)
 
 
 # ---------------------------------------------------------------------------

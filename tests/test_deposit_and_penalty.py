@@ -1,5 +1,7 @@
 """Deposit holds placed close to the event, and the cancellation penalty when
 the balance was never paid (docs/adr/0002 amendments)."""
+import uuid
+
 import pytest
 
 import app as palcos
@@ -59,7 +61,7 @@ def test_declined_deposit_hold_is_retried_until_the_event(world, monkeypatch):
     runner.hold_deposits()
     d = stored(rid).payment["deposit"]
     assert d["status"] == "pending" and d["last_failure"] == "card_declined"
-    monkeypatch.setattr(payments, "hold_deposit", lambda *a, **k: {"intent_id": "pi_dep", "status": "authorized"})
+    monkeypatch.setattr(payments, "hold_deposit", lambda *a, **k: {"intent_id": f"pi_dep_{uuid.uuid4().hex[:8]}", "status": "authorized"})
     runner.hold_deposits()
     assert stored(rid).payment["deposit"]["status"] == "authorized"
 
@@ -88,7 +90,7 @@ def test_unpaid_balance_costs_the_same_as_a_late_cancellation(world, monkeypatch
     freeze(monkeypatch, at(2026, 12, 17))
     # the deadline cancellation charges the 300 difference up to the 50% late penalty
     monkeypatch.setattr(payments, "charge_saved_card",
-                        lambda *a, **k: {"intent_id": "pi_pen", "status": "succeeded"})
+                        lambda *a, **k: {"intent_id": f"pi_pen_{uuid.uuid4().hex[:8]}", "status": "succeeded"})
     runner.cancel_unpaid_balances()
     p = stored(rid).payment
     assert p["kept_total"] == 500 and p["paid_total"] == 500 and p["refunded_total"] == 0

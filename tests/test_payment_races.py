@@ -1,6 +1,8 @@
 """Money that arrives when it shouldn't: a Checkout completed for a request
 that lost the date, and a balance paid twice. Stripe calls are stubbed so a
 session can be 'open' and then 'paid' at the moment the test chooses."""
+import uuid
+
 import pytest
 
 import app as palcos
@@ -20,7 +22,7 @@ def stripe_like(monkeypatch):
 
     def start(rent_request, renter, box, stadium_name, amount, label):
         state["n"] += 1
-        sid = f"cs_{state['n']}"
+        sid = f"cs_{uuid.uuid4().hex[:8]}"
         renter.connect_payment_method("stripe", "cus_test")  # what customer_id_for would do
         return {"url": f"https://stripe.test/{sid}", "checkout_session_id": sid,
                 "customer_id": "cus_test", "amount": amount}
@@ -41,10 +43,10 @@ def stripe_like(monkeypatch):
     monkeypatch.setattr(payments, "confirm_checkout", confirm)
     monkeypatch.setattr(payments, "expire_checkout", expire)
     monkeypatch.setattr(payments, "is_configured", lambda: True)
-    monkeypatch.setattr(payments, "hold_deposit", lambda *a, **k: {"intent_id": "pi_dep", "status": "authorized"})
+    monkeypatch.setattr(payments, "hold_deposit", lambda *a, **k: {"intent_id": f"pi_dep_{uuid.uuid4().hex[:8]}", "status": "authorized"})
     monkeypatch.setattr(payments, "release_deposit", lambda *a, **k: None)
     monkeypatch.setattr(payments, "refund", lambda intent_id, amount, rid, reason: {"refund_id": f"re_{intent_id}", "amount": amount})
-    monkeypatch.setattr(payments, "charge_saved_card", lambda *a, **k: {"intent_id": "pi_off", "status": "succeeded"})
+    monkeypatch.setattr(payments, "charge_saved_card", lambda *a, **k: {"intent_id": f"pi_off_{uuid.uuid4().hex[:8]}", "status": "succeeded"})
     monkeypatch.setattr(payments, "require_real_payments", lambda: None, raising=False)
     return state
 
@@ -105,7 +107,8 @@ def test_webhook_refunds_a_stranded_payment_too(world, stripe_like, monkeypatch)
     owner.post(f"/api/requests/{a}/reject", json={"reason": "Ya no"})  # ...as the owner rejects
     monkeypatch.setattr(payments, "parse_webhook", lambda payload, sig: {
         "type": "checkout.session.completed",
-        "data": {"object": {"id": sid, "metadata": {"request_id": a}}}})
+        "data": {"object": {"id": sid, "metadata": {"request_id": a}, "payment_intent": f"pi_{sid}",
+                            "payment_status": "paid", "amount_total": 100000}}})
     assert palcos.app.test_client().post("/api/stripe/webhook", data=b"{}").status_code == 200
     assert stored(a).payment["refunded_total"] == 1000
 
@@ -127,7 +130,7 @@ def test_runner_does_not_double_charge_a_balance_the_renter_is_paying(world, str
     sid2 = stored(a).payment["checkout_session_id"]
     charges = []
     monkeypatch.setattr(payments, "charge_saved_card",
-                        lambda *args, **kw: charges.append(args) or {"intent_id": "pi_off", "status": "succeeded"})
+                        lambda *args, **kw: charges.append(args) or {"intent_id": f"pi_off_{uuid.uuid4().hex[:8]}", "status": "succeeded"})
 
     # the renter hasn't paid yet: the runner expires the session and charges once
     runner.collect_balances()
@@ -154,7 +157,7 @@ def test_runner_confirms_instead_of_charging_when_the_renter_already_paid(world,
     stripe_like["paid"].add(sid2)  # paid on Stripe's page, return URL not hit yet
     charges = []
     monkeypatch.setattr(payments, "charge_saved_card",
-                        lambda *args, **kw: charges.append(args) or {"intent_id": "pi_off", "status": "succeeded"})
+                        lambda *args, **kw: charges.append(args) or {"intent_id": f"pi_off_{uuid.uuid4().hex[:8]}", "status": "succeeded"})
     runner.collect_balances()
     assert [c for c in charges if c[4] == a] == []
     p = stored(a)

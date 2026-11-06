@@ -24,6 +24,7 @@ from typing import Optional
 
 from sqlalchemy import func, select
 
+import ledger
 import notifications
 import payments
 from db import db_session
@@ -159,6 +160,7 @@ class BookingEngine:
             raise ValueError(REJECTED_OWNER_MESSAGE)
         if owner_profile is None or not owner_profile.is_verified:
             raise ValueError(UNVERIFIED_OWNER_MESSAGE)
+        self._require_upcoming(date)
         listing = box.add_listing(date, price, capacity, description)
         db_session.flush()
         return listing
@@ -197,6 +199,7 @@ class BookingEngine:
         Owners vet renters through their social accounts, so the account
         must have linked at least one before its first request (this used
         to be a signup requirement; it moved here so signup stays simple)."""
+        self._require_upcoming(date)
         renter = self._get_user(renter_id)
         box = self._get_box(box_id)
         if box.owner_id == renter_id:
@@ -386,6 +389,7 @@ class BookingEngine:
             raise StrandedPayment(request)
 
         self._record_charge(pay, kind, details["intent_id"], amount)
+        ledger.record(request, kind, amount, details["intent_id"])
         request.payment = pay
         db_session.flush()
 
@@ -439,12 +443,15 @@ class BookingEngine:
             f"Saldo de la reservación · solicitud {request.id}", request.id, "balance")
         if result["status"] == "succeeded":
             self._record_charge(pay, "balance", result["intent_id"], pay["balance"])
+            ledger.record(request, "balance", pay["balance"], result["intent_id"])
             pay["balance_status"] = "paid"
             request.payment = pay
             db_session.flush()
             self._settle(request)
             notifications.send_balance_charged_email(renter, box, request)
         else:
+            ledger.record(request, "balance", pay["balance"], result["intent_id"],
+                          status=result["status"])
             already_asked = pay.get("balance_status") == "action_required"
             pay["balance_status"] = "action_required"
             pay["balance_failure"] = result["status"]
@@ -477,6 +484,7 @@ class BookingEngine:
             charged = payments.charge_saved_card(
                 pay.get("customer_id"), pay.get("payment_method_id"), penalty,
                 f"Cargo por cancelación · solicitud {request.id}", request.id, "penalty")
+            ledger.record(request, "penalty", penalty, charged["intent_id"], status=charged["status"])
             if charged["status"] == "succeeded":
                 self._record_charge(pay, "penalty", charged["intent_id"], penalty)
                 outcome = {**outcome, "kept": payments.money(outcome["kept"] + penalty), "penalty_due": 0.0}
@@ -496,11 +504,13 @@ class BookingEngine:
             done = payments.refund(charge["intent_id"], part, request.id, f"cancelled_by_{cancelled_by}")
             refunds.append({**done, "charge_intent_id": charge["intent_id"], "kind": charge["kind"],
                             "at": payments.now().isoformat()})
+            ledger.record(request, "refund", done["amount"], done["refund_id"])
             to_refund = payments.money(to_refund - part)
         deposit = dict(pay.get("deposit") or {})
         if deposit.get("status") == "authorized":
             payments.release_deposit(deposit.get("intent_id"))
             deposit["status"] = "released"
+            ledger.record(request, "deposit_release", deposit["amount"], deposit["intent_id"])
         pay.update({
             "refunds": refunds,
             "refunded_total": payments.money(sum(r["amount"] for r in refunds)),
@@ -546,6 +556,7 @@ class BookingEngine:
         if amount <= 0 or amount > deposit["amount"]:
             raise ValueError(f"El monto debe estar entre $1 y ${deposit['amount']:,.2f} MXN.")
         captured = payments.capture_deposit(deposit["intent_id"], amount)
+        ledger.record(request, "deposit_capture", captured, deposit["intent_id"], note=reason.strip())
         now = payments.now()
         deposit.update({
             "status": "captured", "captured_amount": captured,
@@ -606,6 +617,12 @@ class BookingEngine:
         }
         disputes = [d for d in disputes if d["id"] != entry["id"]] + [entry]
         pay["disputes"] = disputes
+        existing = ledger._find(entry["id"], kind="dispute")
+        if existing is None:
+            ledger.record(request, "dispute", entry["amount"], entry["id"],
+                          status=entry["status"] or event["type"], note=entry.get("reason") or "")
+        else:
+            existing.status = entry["status"] or event["type"]
         pay["payout_status"] = "frozen" if event["type"] != "charge.dispute.closed" else pay.get("payout_status")
         request.payment = pay
         db_session.flush()
@@ -631,6 +648,7 @@ class BookingEngine:
             payments.release_deposit(deposit.get("intent_id"))
             deposit["status"] = "released"
             deposit["released_at"] = payments.now().isoformat()
+            ledger.record(request, "deposit_release", deposit["amount"], deposit["intent_id"])
             pay["deposit"] = deposit
             request.payment = pay
             db_session.flush()
@@ -655,6 +673,8 @@ class BookingEngine:
     def _refund_stranded(self, request: RentRequest, pay: dict, kind: str,
                          intent_id: str, amount: float, reason: str) -> None:
         done = payments.refund(intent_id, amount, request.id, reason)
+        ledger.record(request, "checkout", amount, intent_id, note=f"stranded: {reason}")
+        ledger.record(request, "refund", done["amount"], done["refund_id"], note=f"stranded: {reason}")
         refunds = list(pay.get("refunds", []))
         refunds.append({**done, "charge_intent_id": intent_id, "kind": f"stranded_{kind}",
                         "reason": reason, "at": payments.now().isoformat()})
@@ -664,6 +684,11 @@ class BookingEngine:
         db_session.flush()
         notifications.send_stranded_payment_refunded_email(
             self._get_user(request.renter_id), self._get_box(request.box_id), request, amount, reason)
+
+    @staticmethod
+    def _require_upcoming(date: str) -> None:
+        if date < payments.today():
+            raise ValueError("Esta fecha ya pasó.")
 
     @staticmethod
     def _record_charge(pay: dict, kind: str, intent_id: str, amount: float) -> None:
@@ -698,6 +723,9 @@ class BookingEngine:
             return request
         held = payments.hold_deposit(pay.get("customer_id"), pay.get("payment_method_id"),
                                      deposit.get("amount", 0.0), request.id)
+        if held["status"] != "not_required":
+            ledger.record(request, "deposit_hold", deposit.get("amount", 0.0), held["intent_id"],
+                          status=held["status"])
         if held["status"] in ("authorized", "not_required"):
             deposit.update({"intent_id": held["intent_id"], "status": held["status"],
                             "held_at": payments.now().isoformat()})
@@ -815,6 +843,7 @@ class BookingEngine:
         now — only one request can be 'accepted' at a time per box/date,
         since only one can go on to actually pay."""
         request = self._get_request(request_id)
+        self._require_upcoming(request.date)
         box = self._get_box(request.box_id)
         request.status = "accepted"
         box.set_request_status(request_id, "accepted")
@@ -857,10 +886,11 @@ class BookingEngine:
         return request
 
     def available_boxes(self, stadium_id: Optional[str] = None) -> list[dict]:
-        """Available boxes(): queries all boxes to see which dates are
-        available, sorted by date then stadium, for use in the renter feed."""
+        """Available boxes(): queries all boxes to see which upcoming dates
+        are available, sorted by date then stadium, for use in the renter feed."""
         stmt = (select(Listing, PrivateBox)
                 .join(PrivateBox, Listing.box_id == PrivateBox.id)
+                .where(Listing.date >= payments.today())
                 .order_by(Listing.date, PrivateBox.stadium_id))
         if stadium_id:
             stmt = stmt.where(PrivateBox.stadium_id == stadium_id)
