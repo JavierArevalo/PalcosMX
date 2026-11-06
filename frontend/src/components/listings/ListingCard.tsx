@@ -23,8 +23,6 @@ export default function ListingCard({
   actionLabel?: string;
   onAction: () => void;
 }) {
-  const isDeal = (entry.discount ?? 0) > 0;
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 30 }}
@@ -43,11 +41,6 @@ export default function ListingCard({
         <div className="absolute inset-0 bg-gradient-to-t from-[oklch(0.09_0.005_260/80%)] via-transparent to-transparent" />
 
         <div className="absolute top-3 left-3 flex gap-2">
-          {isDeal && (
-            <span className="px-2.5 py-1 bg-[oklch(0.72_0.12_75)] text-[oklch(0.09_0.005_260)] text-xs font-semibold rounded-sm" style={outfit}>
-              Ahorra {formatMXN(entry.discount!)}
-            </span>
-          )}
           {entry.rating != null && (
             <span className="flex items-center gap-1 px-2.5 py-1 bg-[oklch(0.09_0.005_260/80%)] backdrop-blur-sm rounded-sm border border-white/10" style={outfit}>
               <Star size={11} className="fill-[oklch(0.72_0.12_75)] text-[oklch(0.72_0.12_75)]" />

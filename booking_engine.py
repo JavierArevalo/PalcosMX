@@ -772,7 +772,8 @@ class BookingEngine:
         have at least one completed survey (box_experience, 1-5)."""
         rows = db_session.execute(
             select(RentRequest.box_id, RentRequest.survey)
-            .where(RentRequest.survey.is_not(None)))
+            .where(RentRequest.survey.is_not(None),
+                   RentRequest.listing_id != "seed-review"))
         scores: dict[str, list[float]] = {}
         for box_id, survey in rows:
             value = (survey or {}).get("box_experience")
