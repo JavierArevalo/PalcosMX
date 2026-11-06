@@ -43,7 +43,7 @@ def notify_new_requests() -> int:
     ).all()
     for r in pending:
         box = engine._get_box(r.box_id)
-        owner = engine._get_owner(box.owner_id)
+        owner = engine._get_user(box.owner_id)
         notifications.send_new_request_email(owner, box, r)
         r.owner_notified_at = _now_iso()
     if pending:
@@ -61,7 +61,7 @@ def send_reminders() -> int:
     ).all()
     for r in overdue:
         box = engine._get_box(r.box_id)
-        owner = engine._get_owner(box.owner_id)
+        owner = engine._get_user(box.owner_id)
         notifications.send_response_reminder_email(owner, box, r)
         r.reminder_sent_at = now
     if overdue:
@@ -78,7 +78,7 @@ def auto_reject_stale() -> int:
     ).all()
     for r in stale:
         box = engine._get_box(r.box_id)
-        renter = engine._get_renter(r.renter_id)
+        renter = engine._get_user(r.renter_id)
         engine.reject_booking(r.id, reason=AUTO_REJECT_REASON)
         notifications.send_auto_rejected_email(renter, box, r)
     if stale:
