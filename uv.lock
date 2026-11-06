@@ -403,6 +403,7 @@ dependencies = [
     { name = "resend" },
     { name = "sqlalchemy" },
     { name = "stripe" },
+    { name = "tzdata" },
 ]
 
 [package.dev-dependencies]
@@ -420,6 +421,7 @@ requires-dist = [
     { name = "resend", specifier = ">=2.39.0" },
     { name = "sqlalchemy", specifier = ">=2.0" },
     { name = "stripe", specifier = ">=16.1.0" },
+    { name = "tzdata", specifier = ">=2024.1" },
 ]
 
 [package.metadata.requires-dev]

@@ -68,9 +68,7 @@ EVENT_DECISION_WINDOW = datetime.timedelta(days=7)
 def compute_respond_by(date_str: str) -> str:
     """The owner must act by whichever comes first: 3 days after the
     request was sent, or 7 days before the event date."""
-    event_date = datetime.date.fromisoformat(date_str)
-    event_cutoff = datetime.datetime.combine(
-        event_date - EVENT_DECISION_WINDOW, datetime.time.min, tzinfo=datetime.timezone.utc)
+    event_cutoff = payments.event_start(date_str) - EVENT_DECISION_WINDOW
     request_cutoff = datetime.datetime.now(datetime.timezone.utc) + RESPONSE_WINDOW
     return min(request_cutoff, event_cutoff).isoformat()
 

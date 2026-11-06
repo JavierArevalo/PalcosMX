@@ -38,6 +38,7 @@ import datetime
 import os
 import secrets
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 import stripe
 from dotenv import load_dotenv
@@ -88,10 +89,15 @@ def now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
 
 
+EVENT_TZ = ZoneInfo("America/Mexico_City")
+
+
 def event_start(date_str: str) -> datetime.datetime:
-    """Events are dated, not timed; treat them as starting at midnight UTC."""
+    """Events are dated, not timed. The 7-day and 48-hour cutoffs are
+    measured from the start of that day in Mexico City (the venues' time
+    zone), not from midnight UTC, which is 6 hours earlier."""
     return datetime.datetime.combine(datetime.date.fromisoformat(date_str),
-                                     datetime.time.min, tzinfo=datetime.timezone.utc)
+                                     datetime.time.min, tzinfo=EVENT_TZ)
 
 
 class PaymentError(ValueError):

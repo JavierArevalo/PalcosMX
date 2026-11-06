@@ -12,6 +12,7 @@ dependencies = [
     "resend>=2.39.0",
     "sqlalchemy>=2.0",
     "stripe>=16.1.0",
+    "tzdata>=2024.1",
 ]
 
 [tool.uv]
