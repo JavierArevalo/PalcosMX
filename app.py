@@ -21,6 +21,7 @@ from db import db_session, init_db
 from models import Stadium, RentRequest
 from booking_engine import BookingEngine
 import auth
+import security
 from auth import current_user, login_required, role_required, confirmed_required
 
 FRONTEND_DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "frontend", "dist")
@@ -28,9 +29,9 @@ FRONTEND_DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fronte
 # static_folder=None: the SPA catch-all below serves frontend/dist itself
 # (Flask's built-in static route would shadow deep links like /explorar).
 app = Flask(__name__, static_folder=None)
-# Signs the session cookie. Fine for local dev; set PALCOS_SECRET_KEY for
-# anything shared.
-app.secret_key = os.environ.get("PALCOS_SECRET_KEY", "dev-only-secret-change-me")
+# Signs the session cookie. Deployed environments must set PALCOS_SECRET_KEY.
+app.secret_key = security.session_secret_key()
+app.config.update(security.cookie_settings())
 # Logged-in users stay logged in for 7 days (see auth._login: session.permanent = True).
 app.permanent_session_lifetime = timedelta(days=7)
 engine = BookingEngine()
@@ -39,6 +40,9 @@ auth.init_auth(engine)
 app.register_blueprint(auth.bp)
 
 init_db()
+
+app.before_request(security.csrf_protect)
+app.after_request(security.add_security_headers)
 
 
 @app.after_request
@@ -235,16 +239,6 @@ def err(e, code=400):
 @app.get("/api/stadiums")
 def api_list_stadiums():
     return jsonify([s.to_dict() for s in engine.list_stadiums()])
-
-
-@app.post("/api/stadiums")
-def api_create_stadium():
-    d = request.json or {}
-    try:
-        s = engine.create_stadium(d["name"], d["city"], d.get("latitude", 0), d.get("longitude", 0))
-        return jsonify(s.to_dict()), 201
-    except KeyError as e:
-        return err(f"Missing field: {e}")
 
 
 # ---------------------------------------------------------------------------
