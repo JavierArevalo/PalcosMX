@@ -76,6 +76,8 @@ LATE_CANCEL_KEEP_RATE = 0.50     # kept when the renter cancels inside the windo
 LAST_MINUTE_HOURS = 48           # no refund at all inside this
 BALANCE_GRACE_DAYS = 3           # after balance_due_at, the renter has this long to fix a failed charge
 DEPOSIT_HOLD_DAYS_BEFORE = 2     # the deposit hold is placed this close to the event
+PAY_WINDOW_HOURS = 48            # after acceptance, the renter has this long to pay
+PAY_WINDOW_NEAR_HOURS = 24       # ...or this long when the event is inside the reservation window
 DEPOSIT_RELEASE_DAYS = 2         # days after the event before an unclaimed deposit is released
 PLATFORM_FEE_RATE = 0.15         # platform's cut of the price (owner gets the rest)
 
@@ -143,6 +145,17 @@ def plan_for(price: float, event_date: str, at: Optional[datetime.datetime] = No
         "balance_deadline": None,
         "deposit": deposit,
     }
+
+
+def pay_by(event_date: str, accepted_at: Optional[datetime.datetime] = None) -> datetime.datetime:
+    """When an accepted request must be paid by: 48 h after acceptance,
+    24 h when the event is close, and never later than the event itself.
+    Past it the acceptance expires and the owner can accept someone else."""
+    accepted_at = accepted_at or now()
+    start = event_start(event_date)
+    hours = (PAY_WINDOW_NEAR_HOURS if start - accepted_at <= datetime.timedelta(days=RESERVATION_WINDOW_DAYS)
+             else PAY_WINDOW_HOURS)
+    return min(accepted_at + datetime.timedelta(hours=hours), start)
 
 
 def refund_for(price: float, paid_total: float, reservation_fee: float, event_date: str,

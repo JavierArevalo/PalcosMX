@@ -189,6 +189,9 @@ export interface PaymentRecord {
   balance_deadline?: string | null;
   balance_status?: "scheduled" | "action_required" | "paid" | "not_applicable" | "cancelled" | string;
   balance_failure?: string;
+  /** Accepted requests: pay before this (ISO) or the acceptance expires. */
+  pay_by?: string;
+  penalty_owed?: number;
   paid_total?: number;
   refunded_total?: number;
   kept_total?: number;

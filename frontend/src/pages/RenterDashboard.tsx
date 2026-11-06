@@ -124,6 +124,11 @@ function RequestCard({ request, onSurvey }: { request: RentRequest; onSurvey: (i
       )}
 
       {/* Money status */}
+      {request.status === "accepted" && pay_?.pay_by && (
+        <p className="text-xs text-[oklch(0.82_0.10_80)]" style={outfit}>
+          Paga antes del {new Date(pay_.pay_by).toLocaleString("es-MX", { timeZone: "America/Mexico_City", dateStyle: "medium", timeStyle: "short" })} o la aceptación vence.
+        </p>
+      )}
       {request.status === "accepted" && plan && (
         <p className="text-xs text-[oklch(0.58_0.010_260)]" style={outfit}>
           {plan.mode === "reservation"

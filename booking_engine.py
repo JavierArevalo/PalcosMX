@@ -299,6 +299,8 @@ class BookingEngine:
         request = self._get_request(request_id)
         if request.status in ("paid", "completed"):
             return None, request
+        if payments.now() >= payments.event_start(request.date):
+            raise ValueError("Este evento ya pasó; ya no se puede pagar.")
         pay = dict(request.payment or {})
 
         if request.status == "accepted":
@@ -396,6 +398,17 @@ class BookingEngine:
                 pay = dict(request.payment); pay["balance_status"] = "paid"; request.payment = pay
             self._settle(request)
         db_session.flush()
+        return request
+
+    def expire_acceptance(self, request_id: str) -> RentRequest:
+        """Runner: the renter didn't pay in time. The request goes back to
+        rejected so the owner can accept another candidate."""
+        request = self._get_request(request_id)
+        if request.status != "accepted":
+            return request
+        self.reject_booking(request.id, reason="No se completó el pago dentro del plazo.")
+        notifications.send_acceptance_expired_email(
+            self._get_user(request.renter_id), self._get_box(request.box_id), request)
         return request
 
     def collect_balance(self, request_id: str) -> RentRequest:
@@ -730,6 +743,12 @@ class BookingEngine:
         box = self._get_box(request.box_id)
         request.status = "accepted"
         box.set_request_status(request_id, "accepted")
+        # The renter must pay within a window or the acceptance expires
+        # (runner.expire_unpaid_acceptances); it keeps the date from being
+        # held for free and lets the owner accept someone else.
+        request.payment = {**(request.payment or {}),
+                           "pay_by": payments.pay_by(request.date).isoformat(),
+                           "pay_reminder_sent_at": None}
 
         renter = self._get_user(request.renter_id)
         notifications.send_request_accepted_email(renter, box, request)

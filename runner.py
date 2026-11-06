@@ -15,7 +15,9 @@ Each pass, in order:
   3. Auto-reject any pending request whose reminder was sent 12+ hours
      ago with still no owner decision, and tell the renter so they can
      look at other boxes.
-  4. Charge the balance of reserved bookings whose balance_due_at has
+  4. Remind renters of an accepted request halfway to its pay-by time,
+     and expire (reject) acceptances still unpaid past it.
+  5. Charge the balance of reserved bookings whose balance_due_at has
      passed (the event is now inside the reservation window), retrying
      declined cards on every pass until the deadline.
   5. Cancel reserved bookings still unpaid past balance_deadline (the
@@ -96,6 +98,43 @@ def auto_reject_stale() -> int:
     return len(stale)
 
 
+def _accepted() -> list[RentRequest]:
+    return db_session.query(RentRequest).filter(RentRequest.status == "accepted").all()
+
+
+def remind_unpaid_acceptances() -> int:
+    """Halfway to pay_by, one reminder."""
+    now = payments.now()
+    due = []
+    for r in _accepted():
+        pay = r.payment or {}
+        if not pay.get("pay_by") or pay.get("pay_reminder_sent_at"):
+            continue
+        pay_by = datetime.datetime.fromisoformat(pay["pay_by"])
+        accepted_at = pay_by - datetime.timedelta(hours=payments.PAY_WINDOW_HOURS)
+        if now >= accepted_at + (pay_by - accepted_at) / 2:
+            due.append(r)
+    for r in due:
+        box = engine._get_box(r.box_id)
+        notifications.send_payment_reminder_email(engine._get_user(r.renter_id), box, r)
+        r.payment = {**r.payment, "pay_reminder_sent_at": now.isoformat()}
+    if due:
+        db_session.commit()
+    return len(due)
+
+
+def expire_unpaid_acceptances() -> int:
+    now = _now_iso()
+    overdue = [r for r in _accepted()
+               if (r.payment or {}).get("pay_by") and r.payment["pay_by"] <= now
+               and not (r.payment or {}).get("checkout_session_id")]
+    for r in overdue:
+        engine.expire_acceptance(r.id)
+    if overdue:
+        db_session.commit()
+    return len(overdue)
+
+
 def _reserved() -> list[RentRequest]:
     return db_session.query(RentRequest).filter(RentRequest.status == "reserved").all()
 
@@ -166,6 +205,8 @@ def run_once() -> dict:
         "notified": notify_new_requests(),
         "reminded": send_reminders(),
         "auto_rejected": auto_reject_stale(),
+        "payment_reminders": remind_unpaid_acceptances(),
+        "acceptances_expired": expire_unpaid_acceptances(),
         "balances_charged": collect_balances(),
         "balances_cancelled": cancel_unpaid_balances(),
         "deposits_held": hold_deposits(),

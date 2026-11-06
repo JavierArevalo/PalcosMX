@@ -104,7 +104,9 @@ def send_request_accepted_email(renter, box, rent_request) -> None:
         f"<p>El propietario aceptó tu solicitud para el palco "
         f"({box.location_in_stadium or box.id}) el <strong>{rent_request.date}</strong>, "
         f"por ${rent_request.price:,.0f} MXN.</p>"
-        f'<p><a href="{mis_reservas_url}">Ve a Mis Reservas para pagar y confirmar</a>.</p>',
+        f'<p><a href="{mis_reservas_url}">Ve a Mis Reservas para pagar y confirmar</a> '
+        f"antes del <strong>{_when((rent_request.payment or {}).get('pay_by'))}</strong>; "
+        f"después de esa hora la aceptación vence y el palco se libera.</p>",
     )
 
 
@@ -245,4 +247,36 @@ def send_stranded_payment_refunded_email(renter, box, rent_request, amount: floa
         f"({box.location_in_stadium or box.id}) el <strong>{rent_request.date}</strong>, pero {why}. "
         f"Te lo reembolsamos completo; tu banco puede tardar unos días en reflejarlo.</p>"
         f'<p><a href="{APP_BASE_URL}/mis-reservas">Ver Mis Reservas</a>.</p>',
+    )
+
+
+def _when(iso: str | None) -> str:
+    """'2026-11-08 14:00' in Mexico City, from an ISO timestamp."""
+    if not iso:
+        return ""
+    import datetime
+    import payments
+    return datetime.datetime.fromisoformat(iso).astimezone(payments.EVENT_TZ).strftime("%Y-%m-%d %H:%M")
+
+
+def send_payment_reminder_email(renter, box, rent_request) -> None:
+    _send(
+        renter.email,
+        f"Recuerda pagar tu palco — {rent_request.date}",
+        f"<p>Hola {renter.name},</p>"
+        f"<p>Tu solicitud para el palco ({box.location_in_stadium or box.id}) el "
+        f"<strong>{rent_request.date}</strong> sigue aceptada, pero vence el "
+        f"<strong>{_when((rent_request.payment or {}).get('pay_by'))}</strong> si no la pagas.</p>"
+        f'<p><a href="{APP_BASE_URL}/mis-reservas">Pagar ahora</a>.</p>',
+    )
+
+
+def send_acceptance_expired_email(renter, box, rent_request) -> None:
+    _send(
+        renter.email,
+        f"Tu aceptación venció — {rent_request.date}",
+        f"<p>Hola {renter.name},</p>"
+        f"<p>No recibimos el pago de tu solicitud para el palco ({box.location_in_stadium or box.id}) el "
+        f"<strong>{rent_request.date}</strong> dentro del plazo, así que la fecha volvió a quedar libre.</p>"
+        f'<p>Si todavía te interesa, <a href="{APP_BASE_URL}/explorar">vuelve a solicitarla</a>.</p>',
     )
