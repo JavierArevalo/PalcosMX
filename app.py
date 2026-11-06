@@ -19,7 +19,7 @@ from datetime import timedelta
 from flask import Flask, request, jsonify, send_from_directory
 from db import db_session, init_db
 from models import Stadium, RentRequest
-from booking_engine import BookingEngine
+from booking_engine import BookingEngine, MissingSocialMedia
 import auth
 from auth import (current_user, login_required, confirmed_required,
                   owner_required, verified_owner_required)
@@ -453,6 +453,9 @@ def api_create_request():
             needs_catering=bool(d["needs_catering"]),
         )
         return jsonify(request_to_json(r)), 201
+    except MissingSocialMedia as e:
+        # Flag so the frontend can offer to link an account and retry.
+        return jsonify({"error": str(e), "needs_social_media": True}), 400
     except (KeyError, ValueError) as e:
         return err(e)
 

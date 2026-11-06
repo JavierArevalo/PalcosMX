@@ -209,6 +209,27 @@ def start_owner_profile():
     return jsonify(_me_json(current_user()))
 
 
+SOCIAL_PLATFORMS = ("instagram", "linkedin", "x", "facebook", "tiktok")
+
+
+@bp.put("/social-media")
+@login_required
+def save_social_media():
+    """Link (or update) one social account after signup. Owners vet renters
+    through these, so the first rent request requires at least one — the
+    frontend offers this inline when create_rent_request says so."""
+    d = request.json or {}
+    platform = (d.get("platform") or "").strip().lower()
+    handle = (d.get("handle") or "").strip()
+    if platform not in SOCIAL_PLATFORMS:
+        return jsonify({"error": f"platform must be one of: {', '.join(SOCIAL_PLATFORMS)}"}), 400
+    if not handle:
+        return jsonify({"error": "Escribe tu usuario de la red social."}), 400
+    user = current_user()
+    user.connect_social_media(platform, handle)
+    return jsonify(_me_json(user))
+
+
 @bp.post("/payment-method")
 @login_required
 def connect_payment_method():
