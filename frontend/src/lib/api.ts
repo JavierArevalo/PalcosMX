@@ -120,6 +120,11 @@ export interface Stadium {
   longitude: number;
 }
 
+export interface StadiumEvent {
+  date: string;
+  event: string;
+}
+
 export interface FeedEntry {
   listing_id: string;
   date: string;

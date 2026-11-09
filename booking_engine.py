@@ -25,6 +25,7 @@ from typing import Optional
 from sqlalchemy import func, select
 
 import ledger
+import events
 import notifications
 import payments
 from db import db_session
@@ -160,6 +161,10 @@ class BookingEngine:
             raise ValueError(REJECTED_OWNER_MESSAGE)
         if owner_profile is None or not owner_profile.is_verified:
             raise ValueError(UNVERIFIED_OWNER_MESSAGE)
+        if not description:
+            stadium = self.get_stadium(box.stadium_id)
+            description = events.event_on(stadium.name, date) if stadium else None
+            description = description or ""
         self._require_upcoming(date)
         listing = box.add_listing(date, price, capacity, description)
         db_session.flush()

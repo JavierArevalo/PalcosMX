@@ -22,6 +22,7 @@ from db import db_session, init_db
 from models import Stadium, RentRequest
 from booking_engine import BookingEngine, MissingSocialMedia, StrandedPayment
 import stadiums
+import events
 import ledger
 import payments
 import auth
@@ -254,6 +255,17 @@ def err(e, code=400):
 # ---------------------------------------------------------------------------
 # Stadiums
 # ---------------------------------------------------------------------------
+
+@app.get("/api/stadiums/<stadium_id>/events")
+def api_stadium_events(stadium_id):
+    """Known events at a stadium from today on (events.py calendar), so
+    publishing a date can suggest the event. Unknown dates return nothing
+    and the owner types the event."""
+    stadium = engine.get_stadium(stadium_id)
+    if stadium is None:
+        return err("Unknown stadium", 404)
+    return jsonify(events.upcoming(stadium.name, payments.today()))
+
 
 @app.get("/api/stadiums")
 def api_list_stadiums():

@@ -4,14 +4,14 @@
  * dashboard's listing creation) so the owner sees instant confirmation,
  * and can add several dates before finishing.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CalendarPlus, Check } from "lucide-react";
-import { post, type Box } from "@/lib/api";
+import { api, post, type Box, type StadiumEvent } from "@/lib/api";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -38,6 +38,17 @@ export default function OnboardingAvailabilityStep({ box, onFinish }: { box: Box
   const form = useForm<ListingValues>({
     resolver: zodResolver(listingSchema),
   });
+  // Known events at this stadium: picking a date fills the event name, and
+  // the list doubles as a shortcut to publish on event days.
+  const { data: stadiumEvents } = useQuery({
+    queryKey: ["stadiumEvents", box.stadium_id],
+    queryFn: () => api<StadiumEvent[]>(`/api/stadiums/${box.stadium_id}/events`),
+  });
+  const date = form.watch("date");
+  const knownEvent = stadiumEvents?.find((e) => e.date === date)?.event;
+  useEffect(() => {
+    if (knownEvent && !form.getValues("description")) form.setValue("description", knownEvent);
+  }, [knownEvent, form]);
 
   const onSubmit = async (values: ListingValues) => {
     try {
@@ -78,7 +89,28 @@ export default function OnboardingAvailabilityStep({ box, onFinish }: { box: Box
         <div className="space-y-1.5">
           <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>Evento (opcional)</Label>
           <Input placeholder="p. ej. Clásico de Liga MX" {...form.register("description")} />
+          {knownEvent && (
+            <p className="text-[11px] text-[oklch(0.72_0.12_75)]" style={outfit}>Ese día hay: {knownEvent}</p>
+          )}
         </div>
+        {stadiumEvents && stadiumEvents.length > 0 && (
+          <div className="space-y-1.5">
+            <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>Próximos eventos en este estadio</Label>
+            <div className="flex flex-wrap gap-2">
+              {stadiumEvents.slice(0, 6).map((e) => (
+                <button
+                  key={e.date}
+                  type="button"
+                  onClick={() => { form.setValue("date", e.date, { shouldValidate: true }); form.setValue("description", e.event); }}
+                  className="px-2.5 py-1 rounded-sm border border-white/10 text-[11px] text-[oklch(0.80_0.008_80)] hover:border-[oklch(0.72_0.12_75/40%)]"
+                  style={outfit}
+                >
+                  {formatDate(e.date)} · {e.event}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <Button
           type="submit"

@@ -3,10 +3,10 @@
  * FeaturedVenues visual language.
  */
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CalendarPlus, Trash2, MapPin, Users } from "lucide-react";
-import { post, del, type Box, type Stadium, type BoxListing } from "@/lib/api";
+import { api, post, del, type Box, type Stadium, type BoxListing, type StadiumEvent } from "@/lib/api";
 import { formatMXN, formatDate } from "@/lib/format";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,11 @@ function ListingForm({ box, onDone }: { box: Box; onDone: () => void }) {
   const [price, setPrice] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
+  const { data: stadiumEvents } = useQuery({
+    queryKey: ["stadiumEvents", box.stadium_id],
+    queryFn: () => api<StadiumEvent[]>(`/api/stadiums/${box.stadium_id}/events`),
+  });
+  const knownEvent = stadiumEvents?.find((e) => e.date === date)?.event;
 
   const publish = async () => {
     if (!date || !price) {
@@ -50,7 +55,10 @@ function ListingForm({ box, onDone }: { box: Box; onDone: () => void }) {
         <Input type="date" min={new Date().toISOString().slice(0, 10)} value={date} onChange={(e) => setDate(e.target.value)} className="[color-scheme:dark] text-xs" title="Elige la fecha en el calendario" />
         <Input type="number" min="0" step="0.01" placeholder="Precio (MXN)" value={price} onChange={(e) => setPrice(e.target.value)} className="text-xs" />
       </div>
-      <Input placeholder="Evento (p. ej. Clásico Regiomontano)" value={description} onChange={(e) => setDescription(e.target.value)} className="text-xs" />
+      <Input placeholder={knownEvent ? knownEvent : "Evento (p. ej. Clásico Regiomontano)"} value={description || (knownEvent && !description ? "" : description)} onChange={(e) => setDescription(e.target.value)} className="text-xs" />
+      {knownEvent && !description && (
+        <p className="text-[11px] text-[oklch(0.72_0.12_75)]" style={outfit}>Ese día hay: {knownEvent}. Se usará si no escribes otro evento.</p>
+      )}
       <Button onClick={publish} disabled={busy} size="sm" className="btn-gold rounded-sm w-full">
         <CalendarPlus size={13} /> {busy ? "Publicando..." : "Publicar fecha"}
       </Button>
