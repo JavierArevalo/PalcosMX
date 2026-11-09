@@ -142,8 +142,16 @@ both local dev and the live deployment.
   once deployed. Deployed apps refuse to start without a private
   `PALCOS_SECRET_KEY` of at least 32 characters.
 - Cross-site writes are rejected (`security.py`).
-- Login, signup, confirmation, and resend are rate limited in the database, so
-  limits hold across serverless instances (`throttle.py`, rules in `auth.py`).
+- Login, signup, confirmation, resend and password reset are rate limited in
+  the database, so limits hold across serverless instances (`throttle.py`,
+  rules in `auth.py`).
+- Forgot password: `POST /api/auth/forgot-password` answers the same whether
+  or not the email has an account and, when it does, emails a link to
+  `/restablecer?token=...`. Only the token's SHA-256 is stored
+  (`PasswordResetToken`); it expires after 60 minutes, works once, and a new
+  request replaces the previous link. `POST /api/auth/reset-password` sets
+  the new password and clears the account's login lockout. Without
+  `RESEND_API_KEY` the link is printed to the server log instead of sent.
 - Confirmation codes are hashed and expire after 15 minutes. Production never
   returns a code, so **production signups need `RESEND_API_KEY`**. Local dev and
   previews show the code on screen when no key is set.
