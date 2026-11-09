@@ -79,6 +79,17 @@ export const put = <T>(path: string, body: unknown) =>
 export const del = <T>(path: string) => api<T>(path, { method: "DELETE" });
 
 // ---------------------------------------------------------------------------
+// Password reset (auth.py). The first call answers the same whether or
+// not the email has an account; the link it emails lands on /restablecer.
+// ---------------------------------------------------------------------------
+
+export const forgotPassword = (email: string) =>
+  post<{ message: string }>("/api/auth/forgot-password", { email });
+
+export const resetPassword = (token: string, password: string) =>
+  post<{ ok: boolean }>("/api/auth/reset-password", { token, password });
+
+// ---------------------------------------------------------------------------
 // API types (mirroring app.py's entry_to_json / request_to_json / auth._me_json)
 // ---------------------------------------------------------------------------
 

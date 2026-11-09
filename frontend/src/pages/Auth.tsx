@@ -4,6 +4,7 @@
  * "Publica tu palco" (/publicar). A social handle is asked for at the
  * first rent request, not here, so signup stays short.
  */
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -11,6 +12,7 @@ import { useLocation, useSearch } from "wouter";
 import { toast } from "sonner";
 import AppShell from "@/components/layout/AppShell";
 import { useAuth } from "@/contexts/AuthContext";
+import { forgotPassword } from "@/lib/api";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -28,6 +30,11 @@ const loginSchema = z.object({
   password: z.string().min(1, "Ingresa tu contraseña"),
 });
 type LoginValues = z.infer<typeof loginSchema>;
+
+const forgotSchema = z.object({
+  email: z.string().email("Correo inválido"),
+});
+type ForgotValues = z.infer<typeof forgotSchema>;
 
 const signupSchema = z.object({
   name: z.string().min(1, "Ingresa tu nombre completo"),
@@ -69,7 +76,12 @@ function Field({ label, error, children }: { label: string; error?: string; chil
 function LoginForm({ next }: { next?: string | null }) {
   const { login } = useAuth();
   const [, navigate] = useLocation();
+  const [forgot, setForgot] = useState(false);
   const form = useForm<LoginValues>({ resolver: zodResolver(loginSchema) });
+
+  if (forgot) {
+    return <ForgotPasswordForm initialEmail={form.getValues("email")} onBack={() => setForgot(false)} />;
+  }
 
   const onSubmit = async (values: LoginValues) => {
     try {
@@ -92,7 +104,81 @@ function LoginForm({ next }: { next?: string | null }) {
       <Button type="submit" disabled={form.formState.isSubmitting} className="btn-gold w-full py-5 rounded-sm text-sm">
         {form.formState.isSubmitting ? "Iniciando..." : "Iniciar Sesión"}
       </Button>
+      <div className="text-center">
+        <button
+          type="button"
+          onClick={() => setForgot(true)}
+          className="text-xs text-[oklch(0.58_0.010_260)] hover:text-[oklch(0.82_0.10_80)] transition-colors"
+          style={outfit}
+        >
+          ¿Olvidaste tu contraseña?
+        </button>
+      </div>
     </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Forgot password — asks for the email and sends a single-use link. The
+// server answers the same whether or not the account exists.
+// ---------------------------------------------------------------------------
+
+function ForgotPasswordForm({ initialEmail, onBack }: { initialEmail?: string; onBack: () => void }) {
+  const [sent, setSent] = useState(false);
+  const form = useForm<ForgotValues>({
+    resolver: zodResolver(forgotSchema),
+    defaultValues: { email: initialEmail ?? "" },
+  });
+
+  const onSubmit = async (values: ForgotValues) => {
+    try {
+      await forgotPassword(values.email);
+      setSent(true);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo enviar el enlace");
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-2xl font-bold text-white" style={serif}>
+          Restablecer contraseña
+        </h2>
+        <p className="text-sm text-[oklch(0.58_0.010_260)] mt-1" style={outfit}>
+          Escribe el correo de tu cuenta y te enviaremos un enlace para elegir una nueva contraseña.
+        </p>
+      </div>
+
+      {sent ? (
+        <p
+          className="text-sm text-[oklch(0.82_0.10_80)] border border-[oklch(0.72_0.12_75/40%)] bg-[oklch(0.72_0.12_75/10%)] rounded-sm px-4 py-3"
+          style={outfit}
+        >
+          Si el correo existe, te enviamos un enlace para restablecer tu contraseña.
+        </p>
+      ) : (
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+          <Field label="Correo electrónico" error={form.formState.errors.email?.message}>
+            <Input type="email" placeholder="tu@correo.com" autoComplete="email" {...form.register("email")} />
+          </Field>
+          <Button type="submit" disabled={form.formState.isSubmitting} className="btn-gold w-full py-5 rounded-sm text-sm">
+            {form.formState.isSubmitting ? "Enviando..." : "Enviar enlace"}
+          </Button>
+        </form>
+      )}
+
+      <div className="text-center">
+        <button
+          type="button"
+          onClick={onBack}
+          className="text-xs text-[oklch(0.58_0.010_260)] hover:text-[oklch(0.82_0.10_80)] transition-colors"
+          style={outfit}
+        >
+          Volver a iniciar sesión
+        </button>
+      </div>
+    </div>
   );
 }
 
