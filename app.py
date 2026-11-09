@@ -21,6 +21,7 @@ from flask import Flask, request, jsonify, send_from_directory
 from db import db_session, init_db
 from models import Stadium, RentRequest
 from booking_engine import BookingEngine, MissingSocialMedia, StrandedPayment
+import stadiums
 import ledger
 import payments
 import auth
@@ -87,6 +88,7 @@ def seed():
     azteca = engine.create_stadium("Estadio Azteca", "Ciudad de México", 19.3029, -99.1505)
     monterrey = engine.create_stadium("Estadio de Monterrey", "Monterrey", 25.6693, -100.2442)
     jalisco = engine.create_stadium("Estadio Jalisco", "Guadalajara", 20.7014, -103.3396)
+    # The rest of the catalogue is added by stadiums.ensure_stadiums() after seeding.
 
     # Demo owners: regular accounts with an already-verified owner profile,
     # so they can publish right away on a fresh database.
@@ -175,6 +177,8 @@ def seed():
 
 
 seed()
+stadiums.ensure_stadiums()      # the full catalogue, also on databases seeded before it existed
+engine.refresh_demo_listings()  # demo palcos always show upcoming dates
 
 
 # ---------------------------------------------------------------------------

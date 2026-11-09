@@ -1018,6 +1018,12 @@ class BookingEngine:
 
     @staticmethod
     def _capacity_in_bucket(capacity: int, bucket: str) -> bool:
+        """Buckets are 'lo-hi' or 'lo+' (open ended)."""
+        if bucket.endswith("+"):
+            try:
+                return capacity >= int(bucket[:-1])
+            except ValueError:
+                return False
         try:
             lo_str, hi_str = bucket.split("-")
             lo, hi = int(lo_str), int(hi_str)
@@ -1035,6 +1041,29 @@ class BookingEngine:
         db_session.add(stadium)
         db_session.flush()
         return stadium
+
+    def refresh_demo_listings(self) -> int:
+        """Demo palcos (is_seed_data) are there so the site is never empty.
+        Once their dates pass they'd be hidden, so move any past demo
+        listing forward in whole weeks until it is at least a week away.
+        Real owners' listings are never touched. Returns how many moved."""
+        today = payments.today()
+        floor = (datetime.date.fromisoformat(today) + datetime.timedelta(days=7))
+        moved = 0
+        for box in db_session.scalars(select(PrivateBox).where(PrivateBox.is_seed_data.is_(True))):
+            taken = {l.date for l in box.available_dates}
+            for listing in box.available_dates:
+                if listing.date >= today:
+                    continue
+                new_date = datetime.date.fromisoformat(listing.date)
+                while new_date < floor or new_date.isoformat() in taken:
+                    new_date += datetime.timedelta(days=7)
+                taken.add(new_date.isoformat())
+                listing.date = new_date.isoformat()
+                moved += 1
+        if moved:
+            db_session.commit()
+        return moved
 
     def list_stadiums(self) -> list[Stadium]:
         return list(db_session.scalars(select(Stadium)))
