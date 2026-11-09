@@ -282,7 +282,7 @@ export default function Footer() {
       <div className="border-t border-white/6 py-6">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p className="text-xs text-[oklch(0.35_0.006_260)]" style={{ fontFamily: "'Outfit', sans-serif" }}>
-            © 2025 Palcos. Todos los derechos reservados.
+            © {new Date().getFullYear()} Palcos. Todos los derechos reservados.
           </p>
           <div className="flex gap-6">
             {footerLinks.legal.map((link) => (
