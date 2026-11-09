@@ -191,7 +191,7 @@ export default function Footer() {
               {/* Contact */}
               <div className="space-y-3 mb-6">
                 {[
-                  { icon: Mail, text: "hola@palcos.mx" },
+                  { icon: Mail, text: "hola@palcos-mx.com" },
                   { icon: Phone, text: "+52 (55) 1234-5678" },
                   { icon: MapPin, text: "Ciudad de México, México" },
                 ].map((item, i) => (

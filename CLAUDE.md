@@ -49,7 +49,8 @@ Tests and scripts must use a temporary database via `PALCOS_DATABASE_URL`;
 ## Infrastructure
 
 - GitHub `Mau-Hurtado/PalcosMX` (origin). `javier` remote is a public fork: never push there.
-- Vercel project `palcos-mx`, team `purveyors-of-fate`; production from `main`.
+- Vercel project `palcos-mx`, team `purveyors-of-fate`; production from `main`
+  at https://palcos-mx.com (domain and DNS managed by Vercel; Resend uses it).
   Previews are behind Vercel Authentication.
 - Neon project `palcos-mx` (`aged-waterfall-09361359`): production = branch
   `main`; previews use branch `preview/shared`.

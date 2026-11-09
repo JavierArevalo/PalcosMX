@@ -194,7 +194,7 @@ Run the tests with `uv run pytest`.
   can look elsewhere. `runner.py` is a standalone job, deliberately decoupled
   from the web process — see "Tech stack" below for how it's scheduled.
 - **Real transactional email via Resend**, sending from a verified custom
-  domain (`palcosmx.com`, SPF/DKIM/DMARC all configured) — can email any
+  domain (`palcos-mx.com`, DKIM configured through Vercel DNS) — can email any
   real recipient, not just a sandboxed test address.
 - **Deployed to production on Render** — a web service (Docker + gunicorn)
   and a cron job (`runner.py` on a 5-minute schedule), both defined in
@@ -227,7 +227,7 @@ Run the tests with `uv run pytest`.
 |---|---|
 | Backend | Flask + SQLAlchemy, served by Gunicorn in production |
 | Database | Postgres via [Neon](https://neon.tech) (pooled connection in production), schema migrations via Alembic |
-| Email | [Resend](https://resend.com) API, verified custom domain (`palcosmx.com`) for real deliverability |
+| Email | [Resend](https://resend.com) API, verified custom domain (`palcos-mx.com`) for real deliverability |
 | Background jobs | Standalone `runner.py`, scheduled as a Render Cron Job (not an in-process scheduler) |
 | Hosting | [Render](https://render.com) — a Docker-based web service + cron job, both built from one multi-stage `Dockerfile` |
 | Frontend | React 19 + TypeScript, Vite, Tailwind CSS v4, [wouter](https://github.com/molefrog/wouter) (routing), TanStack Query, react-hook-form + zod, shadcn/Radix UI, Framer Motion, Sonner (toasts) |

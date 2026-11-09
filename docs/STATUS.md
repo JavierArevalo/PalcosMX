@@ -42,7 +42,7 @@ Env: see `.env.example`. Never commit `.env`.
 
 ## Infra
 
-- Vercel `palcos-mx`, prod deploys from `main`. Previews behind Vercel auth.
+- Vercel `palcos-mx`, prod deploys from `main` to https://palcos-mx.com. Previews behind Vercel auth.
 - Neon `palcos-mx` (`aged-waterfall-09361359`); prod = branch `main`.
 - A branch with a migration needs a branch-scoped Preview
   `PALCOS_DATABASE_URL` before push: push branch name at a migration-free
@@ -58,7 +58,8 @@ secrets in code or logs. Spanish UI. Engine methods flush, never commit.
 
 ## Production readiness (2026-11-09)
 
-Live site: https://palcos-mx.vercel.app. Code is complete for a first real
+Live site: https://palcos-mx.com (bought 2026-11-09 through Vercel; www redirects;
+`palcos-mx.vercel.app` still works). Code is complete for a first real
 booking; configuration is not. Missing in Vercel Production:
 
 | Variable | Effect while missing |
