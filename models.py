@@ -389,6 +389,9 @@ class User(Base):
     def check_password(self, password: str) -> bool:
         return check_password_hash(self.password_hash, password)
 
+    def set_password(self, password: str) -> None:
+        self.password_hash = generate_password_hash(password)
+
     def confirm_account(self) -> None:
         """Screen 2: confirm account."""
         self.confirmed = True
@@ -572,3 +575,14 @@ class ConfirmationCode(Base):
                                          primary_key=True)
     code_hash: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[float] = mapped_column(Float)  # Unix time
+
+
+class PasswordResetToken(Base):
+    """A single-use link to set a new password. Only the SHA-256 of the
+    token is stored; the token itself travels once, in the email."""
+    __tablename__ = "password_reset_tokens"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[float] = mapped_column(Float)  # Unix time
+    used_at: Mapped[Optional[float]] = mapped_column(Float, nullable=True)  # Unix time
