@@ -29,6 +29,10 @@ this file: what landed, what is open, what the owner must do. Start from
    kept upcoming, capacity buckets 1-10/11-20/21-40/41+, catering reworded,
    preferences reordered, guided browsing (stadium → date → suite), event
    calendar (`events.py`) suggesting events on publish.
+6. Password reset by email (branch `feat/password-reset`, PR open): "¿Olvidaste
+   tu contraseña?" on `/acceso`, link to `/restablecer?token=...`, hashed
+   single-use tokens (`PasswordResetToken`, migration `fa81bcbe6e67`), 60 min
+   expiry, throttled per email and IP. Needs `RESEND_API_KEY` to deliver.
 
 ## Run
 

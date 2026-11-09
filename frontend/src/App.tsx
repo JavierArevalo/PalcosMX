@@ -9,6 +9,7 @@ import Home from "./pages/Home";
 import Explore from "./pages/Explore";
 import Auth from "./pages/Auth";
 import Confirm from "./pages/Confirm";
+import ResetPassword from "./pages/ResetPassword";
 import Preferences from "./pages/Preferences";
 import RenterDashboard from "./pages/RenterDashboard";
 import OwnerDashboard from "./pages/OwnerDashboard";
@@ -23,6 +24,7 @@ function Router() {
       <Route path="/" component={Home} />
       <Route path="/explorar" component={Explore} />
       <Route path="/acceso" component={Auth} />
+      <Route path="/restablecer" component={ResetPassword} />
       <Route path="/confirmar">
         <RequireAuth>
           <Confirm />

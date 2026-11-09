@@ -62,6 +62,23 @@ def send_confirmation_code_email(user, code: str) -> None:
     )
 
 
+def send_password_reset_email(user, token: str) -> None:
+    """Forgot password: a single-use link that expires in an hour. Without
+    an email provider the link is printed so local dev can follow it."""
+    reset_url = f"{APP_BASE_URL}/restablecer?token={token}"
+    if not resend.api_key:
+        print(f"[palcos] Simulated password reset link for {user.email}: {reset_url}")
+    _send(
+        user.email,
+        "Restablece tu contraseña de Palcos",
+        f"<p>Hola {user.name},</p>"
+        f"<p>Recibimos una solicitud para restablecer la contraseña de tu cuenta.</p>"
+        f'<p><a href="{reset_url}">Elegir una nueva contraseña</a></p>'
+        f"<p>El enlace vence en 60 minutos y solo funciona una vez. "
+        f"Si no fuiste tú, ignora este correo: tu contraseña no cambia.</p>",
+    )
+
+
 def send_new_request_email(owner, box, rent_request) -> None:
     """A renter just requested one of the owner's dates."""
     details = []

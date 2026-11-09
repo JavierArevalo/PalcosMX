@@ -10,7 +10,11 @@ Session-based authentication + onboarding (roadmap Screens 1-2) for Palcos.
   expires after 15 minutes, and is emailed via notifications.py. Without
   RESEND_API_KEY, local dev and previews return it as
   `demo_confirmation_code`. Production never does.
-- Login, signup, and confirmation are rate limited (see throttle.py).
+- Password reset: POST /forgot-password emails a single-use link whose
+  token is stored as a SHA-256 hash and expires after 60 minutes; the
+  response never reveals whether the email has an account.
+  POST /reset-password consumes it.
+- Login, signup, confirmation and password reset are rate limited (see throttle.py).
 - Unconfirmed users can log in and browse, but transactional writes
   (creating boxes/listings, accepting/rejecting, requesting, paying) are
   gated behind `confirmed_required`.
@@ -26,6 +30,7 @@ import time
 from functools import wraps
 
 from flask import Blueprint, current_app, request, session, jsonify
+from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -34,7 +39,7 @@ import security
 import throttle
 from booking_engine import UNVERIFIED_OWNER_MESSAGE, REJECTED_OWNER_MESSAGE
 from db import db_session
-from models import ConfirmationCode, User
+from models import ConfirmationCode, PasswordResetToken, User
 from throttle import HOUR, MINUTE, Rule
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -48,6 +53,7 @@ MAX_NAME_LENGTH = 120
 MAX_EMAIL_LENGTH = 254
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 CODE_LIFETIME = 15 * MINUTE
+RESET_TOKEN_LIFETIME = 60 * MINUTE
 
 LOGIN_BY_ACCOUNT_AND_IP = Rule("login-account-ip", 5, 15 * MINUTE)
 LOGIN_BY_ACCOUNT = Rule("login-account", 20, HOUR)
@@ -56,6 +62,13 @@ SIGNUP_BY_IP = Rule("signup-ip", 10, HOUR)
 CONFIRM_BY_ACCOUNT = Rule("confirm-account", 5, 15 * MINUTE)
 RESEND_BY_ACCOUNT = Rule("resend-account", 3, 15 * MINUTE)
 RESEND_BY_IP = Rule("resend-ip", 20, HOUR)
+FORGOT_BY_ACCOUNT = Rule("forgot-account", 3, 15 * MINUTE)
+FORGOT_BY_IP = Rule("forgot-ip", 20, HOUR)
+RESET_BY_IP = Rule("reset-ip", 20, HOUR)
+
+INVALID_RESET_TOKEN_MESSAGE = "El enlace no es válido o ya venció. Solicita uno nuevo."
+FORGOT_PASSWORD_MESSAGE = ("Si el correo existe, te enviamos un enlace para restablecer "
+                           "tu contraseña.")
 
 SOCIAL_PLATFORMS = ("instagram", "linkedin", "x", "facebook", "tiktok")
 
@@ -171,6 +184,16 @@ def _blocked_for(*attempts) -> int:
     return max(throttle.retry_after(rule, identity) for rule, identity in attempts)
 
 
+def _valid_password(password) -> bool:
+    return (isinstance(password, str)
+            and MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH)
+
+
+def _password_length_error():
+    return jsonify({"error": f"La contraseña debe tener entre {MIN_PASSWORD_LENGTH} "
+                             f"y {MAX_PASSWORD_LENGTH} caracteres"}), 400
+
+
 def _password_matches(user: User | None, password) -> bool:
     """Does the same hashing work for unknown emails, so response time doesn't
     reveal which emails have accounts."""
@@ -260,10 +283,8 @@ def signup():
         return jsonify({"error": "El nombre es demasiado largo"}), 400
     if len(email) > MAX_EMAIL_LENGTH or not EMAIL_PATTERN.match(email):
         return jsonify({"error": "Correo inválido"}), 400
-    if (not isinstance(password, str)
-            or not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH):
-        return jsonify({"error": f"La contraseña debe tener entre {MIN_PASSWORD_LENGTH} "
-                                 f"y {MAX_PASSWORD_LENGTH} caracteres"}), 400
+    if not _valid_password(password):
+        return _password_length_error()
 
     social_media = d.get("social_media")
     social_media = social_media if isinstance(social_media, dict) else {}
@@ -322,6 +343,76 @@ def resend_code():
     throttle.record(RESEND_BY_IP, ip)
     code = _new_confirmation_code(user)
     return jsonify(_confirmation_response(code))
+
+
+# ---------------------------------------------------------------------------
+# Routes — password reset
+# ---------------------------------------------------------------------------
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _new_reset_token(user: User) -> str:
+    """Replace any earlier link for this account with a fresh one and email it."""
+    db_session.execute(delete(PasswordResetToken).where(PasswordResetToken.user_id == user.id))
+    token = secrets.token_urlsafe(32)
+    db_session.add(PasswordResetToken(token_hash=_token_hash(token), user_id=user.id,
+                                      expires_at=time.time() + RESET_TOKEN_LIFETIME))
+    db_session.flush()
+    notifications.send_password_reset_email(user, token)
+    return token
+
+
+@bp.post("/forgot-password")
+def forgot_password():
+    """Always answers the same way, so nobody can learn which emails have
+    accounts. The per-email counter runs for unknown emails too."""
+    d = _body()
+    email = _normalize_email(d.get("email"))
+    ip = security.client_ip()
+    attempts = ((FORGOT_BY_ACCOUNT, email), (FORGOT_BY_IP, ip))
+    wait = _blocked_for(*attempts)
+    if wait:
+        return _too_many_attempts(wait)
+    for rule, identity in attempts:
+        throttle.record(rule, identity)
+
+    user = engine.get_user_by_email(email) if email else None
+    if user is not None:
+        _new_reset_token(user)
+    return jsonify({"message": FORGOT_PASSWORD_MESSAGE})
+
+
+@bp.post("/reset-password")
+def reset_password():
+    d = _body()
+    ip = security.client_ip()
+    wait = _blocked_for((RESET_BY_IP, ip))
+    if wait:
+        return _too_many_attempts(wait)
+
+    token = _text(d.get("token"))
+    stored = db_session.get(PasswordResetToken, _token_hash(token)) if token else None
+    if stored is None or stored.used_at is not None or stored.expires_at <= time.time():
+        throttle.record(RESET_BY_IP, ip)
+        return jsonify({"error": INVALID_RESET_TOKEN_MESSAGE}), 400
+    password = d.get("password")
+    if not _valid_password(password):
+        return _password_length_error()
+
+    user = db_session.get(User, stored.user_id)
+    if user is None:
+        throttle.record(RESET_BY_IP, ip)
+        return jsonify({"error": INVALID_RESET_TOKEN_MESSAGE}), 400
+    # Counters use their own connection, so clear them before the session
+    # takes SQLite's write lock (see throttle.py).
+    throttle.clear(LOGIN_BY_ACCOUNT, user.email.lower())
+    throttle.clear(LOGIN_BY_ACCOUNT_AND_IP, f"{user.email.lower()}|{ip}")
+    throttle.clear(RESET_BY_IP, ip)
+    user.set_password(password)
+    stored.used_at = time.time()
+    return jsonify({"ok": True})
 
 
 # ---------------------------------------------------------------------------
