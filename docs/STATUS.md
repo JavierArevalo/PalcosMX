@@ -1,7 +1,8 @@
-# Handoff — 2026-11-06
+# Status — updated 2026-11-09
 
-Start from `main` on `github.com/Mau-Hurtado/PalcosMX`. Read `README.md`,
-`docs/HANDOFF.md`, `GLOSSARY.md`, `docs/adr/`.
+The living record of where PalcosMX stands. Every session ends by updating
+this file: what landed, what is open, what the owner must do. Start from
+`main`; read `CLAUDE.md` first.
 
 ## Done today (all on main)
 
@@ -54,6 +55,23 @@ Env: see `.env.example`. Never commit `.env`.
 
 Branch before editing. Small verified commits. No AI attribution. No
 secrets in code or logs. Spanish UI. Engine methods flush, never commit.
+
+## Production readiness (2026-11-09)
+
+Live site: https://palcos-mx.vercel.app. Code is complete for a first real
+booking; configuration is not. Missing in Vercel Production:
+
+| Variable | Effect while missing |
+|---|---|
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Nobody can confirm an account: codes are never sent and production never shows them. Blocker. |
+| `STRIPE_SECRET_KEY` | Payments refused (production never simulates). Sandbox key = test cards only; live key needs an activated Stripe account. |
+| `CRON_SECRET` | The daily job never runs: no balance collection, deposit holds or expiries. |
+| `PALCOS_ADMIN_EMAIL` | Chargeback and claim alerts only reach logs. |
+
+First real booking path: the owner (Roberto) signs up, activates the owner
+profile, gets approved with `scripts/approve_owner.py`, publishes dates; the
+contact books that palco, not a demo one. Money stays in the platform's
+Stripe balance; the owner is paid by hand until Connect exists.
 
 ## Open
 
