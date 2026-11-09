@@ -39,9 +39,10 @@ def test_deposit_is_held_two_days_before_the_event_not_at_payment(world, monkeyp
     d = stored(rid).payment["deposit"]
     assert d["status"] == "pending" and d["hold_due_at"].startswith("2026-11-10")
     freeze(monkeypatch, at(2026, 11, 9))
-    assert runner.hold_deposits() == 0
+    runner.hold_deposits()  # other tests may leave bookings due; only this one matters
+    assert stored(rid).payment["deposit"]["status"] == "pending"
     freeze(monkeypatch, at(2026, 11, 10, 1))
-    assert runner.hold_deposits() >= 1
+    runner.hold_deposits()
     assert stored(rid).payment["deposit"]["status"] == "authorized"
 
 
