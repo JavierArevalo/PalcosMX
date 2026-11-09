@@ -24,10 +24,11 @@ next), then `docs/HANDOFF.md` (architecture), `GLOSSARY.md` (vocabulary) and
 4. Merge to `main` by fast-forward (or a PR when the owner wants review).
    A push to `main` deploys production on Vercel. Any migration runs
    there on boot.
-5. A branch that adds a migration needs a branch-scoped Preview
-   `PALCOS_DATABASE_URL` in Vercel before it is pushed, or its preview will
-   migrate production. Vercel accepts the variable only once the branch
-   exists on GitHub: push the branch name at a migration-free commit first.
+5. A branch that adds a migration is safe to push: the default Preview
+   `PALCOS_DATABASE_URL` points every preview at Neon `preview/shared`,
+   never production. Add a branch-scoped Preview variable only to give a
+   preview its own data; Vercel accepts it once the branch exists on
+   GitHub (push a migration-free commit first).
 6. Delete merged branches. Only `main` lives on origin.
 7. Several agents may work at once. Each works in its own worktree and
    branch; two agents never edit the same files. Check `git status` for

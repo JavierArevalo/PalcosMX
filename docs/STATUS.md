@@ -56,23 +56,60 @@ Env: see `.env.example`. Never commit `.env`.
 Branch before editing. Small verified commits. No AI attribution. No
 secrets in code or logs. Spanish UI. Engine methods flush, never commit.
 
-## Production readiness (2026-11-09)
+## Production readiness (2026-11-09, evening)
 
-Live site: https://palcos-mx.com (bought 2026-11-09 through Vercel; www redirects;
-`palcos-mx.vercel.app` still works). Code is complete for a first real
-booking; configuration is not. Missing in Vercel Production:
+Live site: https://palcos-mx.com (bought 2026-11-09 through Vercel; www
+redirects; `palcos-mx.vercel.app` still works). All nine production
+variables are set in Vercel: database, session key, `RESEND_API_KEY`,
+`RESEND_FROM_EMAIL` (`Palcos <hola@palcos-mx.com>`, domain verified in
+Resend via Vercel DNS), `APP_BASE_URL`, `CRON_SECRET`, `PALCOS_ADMIN_EMAIL`
+and `STRIPE_SECRET_KEY` (sandbox key of the Stripe account "PalcosMX",
+`acct_1UYlw2GocxG4xRDI`; live key pending business verification).
 
-| Variable | Effect while missing |
-|---|---|
-| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Nobody can confirm an account: codes are never sent and production never shows them. Blocker. |
-| `STRIPE_SECRET_KEY` | Payments refused (production never simulates). Sandbox key = test cards only; live key needs an activated Stripe account. |
-| `CRON_SECRET` | The daily job never runs: no balance collection, deposit holds or expiries. |
-| `PALCOS_ADMIN_EMAIL` | Chargeback and claim alerts only reach logs. |
+End-to-end test run by the owner on production the same evening, all
+green: signup → confirmation email in seconds → owner profile → approval
+(SQL in Neon, same effect as `scripts/approve_owner.py`) → palco and date
+published → second account requests (social handle required) → owner
+accepts → "aceptada" email with the 48 h deadline → Stripe Checkout
+(sandbox, 20 % reservation fee) → "reservación confirmada" email → booking
+RESERVADA with the balance scheduled 7 days before the event.
+
+Payouts to owners are still manual (no Stripe Connect). Preview's
+`STRIPE_SECRET_KEY` still holds the old personal-account key; replace it
+with the PalcosMX one.
 
 First real booking path: the owner (Roberto) signs up, activates the owner
-profile, gets approved with `scripts/approve_owner.py`, publishes dates; the
-contact books that palco, not a demo one. Money stays in the platform's
-Stripe balance; the owner is paid by hand until Connect exists.
+profile, gets approved, publishes dates; the contact books that palco, not
+a demo one. Approval today: `UPDATE owner_profiles SET status='verified'
+WHERE user_id=(SELECT id FROM users WHERE email='…')` in the Neon SQL
+editor for branch `main`, or `scripts/approve_owner.py` with the
+production `PALCOS_DATABASE_URL`.
+
+### Noted during the test (small, not blocking)
+
+- The "Acceso anticipado / Regístrate" block shows on every page even
+  for signed-in users; hide it when there is a session.
+- While an owner profile is under review, the availability form is shown
+  although publishing is refused; show only the notice.
+- A new rent request only reaches the owner through the daily runner;
+  send that email immediately on creation.
+- Emails say "el palco (Eggman Land)" (location, not the palco name) and
+  ISO dates (`2026-11-19`); use the palco name and "19 de noviembre".
+- Stripe Checkout offers the buyer's local currency (Adaptive Pricing);
+  disable it in Stripe if only MXN should ever show.
+- CARTO basemaps now require an API key; the map uses Esri's dark canvas
+  (no key, attribution shown). Marker/tile alignment verified numerically.
+
+### In flight / proposed
+
+- Password reset by email: built on `feat/password-reset` (161 tests
+  pass); waiting for the owner to approve the push of the migration
+  commit, then fast-forward to `main`. The default Preview
+  `PALCOS_DATABASE_URL` (Neon `preview/shared`) makes migration branches
+  safe without a branch-scoped variable.
+- Bulk publishing of dates from the stadium calendar (proposed card).
+- Load the current Liga MX season into `events.py` for all 19 stadiums;
+  later a sports-data API via the daily runner.
 
 ## Open
 
