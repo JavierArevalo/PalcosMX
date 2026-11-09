@@ -262,6 +262,10 @@ class BookingEngine:
             renter_history=history_summary,
         ))
         db_session.flush()
+        # Tell the owner now rather than on the daily runner; the runner
+        # still picks up anything that slipped (owner_notified_at IS NULL).
+        notifications.send_new_request_email(self._get_user(box.owner_id), box, request)
+        request.owner_notified_at = payments.now().isoformat()
         return self.process_rent_request(request)
 
     def _renter_history_summary(self, renter: User) -> list[dict]:

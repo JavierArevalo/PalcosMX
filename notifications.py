@@ -18,6 +18,24 @@ FROM_EMAIL = os.environ.get("RESEND_FROM_EMAIL", "Palcos <onboarding@resend.dev>
 APP_BASE_URL = os.environ.get("APP_BASE_URL", "http://localhost:5050").rstrip("/")
 
 
+MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+         "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+
+
+def _fecha(iso: str) -> str:
+    """'2026-11-19' -> '19 de noviembre de 2026'; anything else unchanged."""
+    try:
+        y, m, d = (int(x) for x in str(iso)[:10].split("-"))
+        return f"{d} de {MESES[m - 1]} de {y}"
+    except (ValueError, IndexError):
+        return str(iso)
+
+
+def _palco(box) -> str:
+    """How a palco is named in emails: its name, else its spot, else its id."""
+    return box.description or box.location_in_stadium or box.id
+
+
 def _send(to: str, subject: str, html: str) -> None:
     """Best-effort: never raises — a delivery failure shouldn't block the
     underlying booking action."""
@@ -67,10 +85,10 @@ def send_new_request_email(owner, box, rent_request) -> None:
     solicitudes_url = f"{APP_BASE_URL}/solicitudes"
     _send(
         owner.email,
-        f"Nueva solicitud para tu palco — {rent_request.date}",
+        f"Nueva solicitud para tu palco — {_fecha(rent_request.date)}",
         f"<p>Hola {owner.name},</p>"
         f"<p>Tienes una nueva solicitud de renta para tu palco "
-        f"({box.location_in_stadium or box.id}) el <strong>{rent_request.date}</strong>, "
+        f"({_palco(box)}) el <strong>{_fecha(rent_request.date)}</strong>, "
         f"por ${rent_request.price:,.0f} MXN.</p>"
         f"{details_html}"
         f"{note}"
@@ -85,10 +103,10 @@ def send_response_reminder_email(owner, box, rent_request) -> None:
     solicitudes_url = f"{APP_BASE_URL}/solicitudes"
     _send(
         owner.email,
-        f"Acción requerida: solicitud pendiente — {rent_request.date}",
+        f"Acción requerida: solicitud pendiente — {_fecha(rent_request.date)}",
         f"<p>Hola {owner.name},</p>"
         f"<p>Sigue pendiente tu respuesta a la solicitud de renta de tu palco "
-        f"({box.location_in_stadium or box.id}) para el <strong>{rent_request.date}</strong>.</p>"
+        f"({_palco(box)}) para el <strong>{_fecha(rent_request.date)}</strong>.</p>"
         f"<p>Tienes <strong>12 horas</strong> para "
         f'<a href="{solicitudes_url}">aceptarla o rechazarla</a> '
         f"antes de que se rechace automáticamente y el arrendatario pueda buscar otras opciones.</p>",
@@ -100,10 +118,10 @@ def send_request_accepted_email(renter, box, rent_request) -> None:
     mis_reservas_url = f"{APP_BASE_URL}/mis-reservas"
     _send(
         renter.email,
-        f"¡Tu solicitud fue aceptada! — {rent_request.date}",
+        f"¡Tu solicitud fue aceptada! — {_fecha(rent_request.date)}",
         f"<p>Hola {renter.name},</p>"
         f"<p>El propietario aceptó tu solicitud para el palco "
-        f"({box.location_in_stadium or box.id}) el <strong>{rent_request.date}</strong>, "
+        f"({_palco(box)}) el <strong>{_fecha(rent_request.date)}</strong>, "
         f"por ${rent_request.price:,.0f} MXN.</p>"
         f'<p><a href="{mis_reservas_url}">Ve a Mis Reservas para pagar y confirmar</a> '
         f"antes del <strong>{_when((rent_request.payment or {}).get('pay_by'))}</strong>; "
@@ -118,10 +136,10 @@ def send_request_rejected_email(renter, box, rent_request) -> None:
     reason_html = f"<p>Motivo: {rent_request.reject_reason}</p>" if rent_request.reject_reason else ""
     _send(
         renter.email,
-        f"Tu solicitud fue rechazada — {rent_request.date}",
+        f"Tu solicitud fue rechazada — {_fecha(rent_request.date)}",
         f"<p>Hola {renter.name},</p>"
         f"<p>El propietario rechazó tu solicitud para el palco "
-        f"({box.location_in_stadium or box.id}) el <strong>{rent_request.date}</strong>.</p>"
+        f"({_palco(box)}) el <strong>{_fecha(rent_request.date)}</strong>.</p>"
         f"{reason_html}"
         f'<p><a href="{explore_url}">Explora otros palcos disponibles</a> para esa fecha.</p>',
     )
@@ -133,10 +151,10 @@ def send_auto_rejected_email(renter, box, rent_request) -> None:
     explore_url = f"{APP_BASE_URL}/explorar"
     _send(
         renter.email,
-        f"Tu solicitud no fue respondida a tiempo — {rent_request.date}",
+        f"Tu solicitud no fue respondida a tiempo — {_fecha(rent_request.date)}",
         f"<p>Hola {renter.name},</p>"
         f"<p>El propietario no respondió a tiempo tu solicitud de renta para el "
-        f"<strong>{rent_request.date}</strong>, así que la cancelamos automáticamente.</p>"
+        f"<strong>{_fecha(rent_request.date)}</strong>, así que la cancelamos automáticamente.</p>"
         f'<p><a href="{explore_url}">Explora otros palcos disponibles</a> para esa fecha.</p>',
     )
 
@@ -159,10 +177,10 @@ def send_reservation_paid_email(renter, box, rent_request) -> None:
     pay = rent_request.payment or {}
     _send(
         renter.email,
-        f"Reservación confirmada — {rent_request.date}",
+        f"Reservación confirmada — {_fecha(rent_request.date)}",
         f"<p>Hola {renter.name},</p>"
         f"<p>Recibimos tu anticipo de <strong>{_mxn(pay.get('reservation_fee'))}</strong> y el palco "
-        f"({box.location_in_stadium or box.id}) queda reservado para el <strong>{rent_request.date}</strong>.</p>"
+        f"({_palco(box)}) queda reservado para el <strong>{_fecha(rent_request.date)}</strong>.</p>"
         f"<p>El saldo de <strong>{_mxn(pay.get('balance'))}</strong> se cobrará automáticamente a la misma "
         f"tarjeta el <strong>{_day(pay.get('balance_due_at'))}</strong>. Después de ese cobro retendremos "
         f"un depósito en garantía de {_mxn((pay.get('deposit') or {}).get('amount'))} que se libera tras el evento.</p>"
@@ -174,10 +192,10 @@ def send_balance_charged_email(renter, box, rent_request) -> None:
     pay = rent_request.payment or {}
     _send(
         renter.email,
-        f"Saldo cobrado — tu palco está pagado — {rent_request.date}",
+        f"Saldo cobrado — tu palco está pagado — {_fecha(rent_request.date)}",
         f"<p>Hola {renter.name},</p>"
         f"<p>Cobramos el saldo de <strong>{_mxn(pay.get('balance'))}</strong> de tu reservación del "
-        f"<strong>{rent_request.date}</strong>. Tu palco está completamente pagado.</p>"
+        f"<strong>{_fecha(rent_request.date)}</strong>. Tu palco está completamente pagado.</p>"
         f'<p>Encuentra las instrucciones de acceso en <a href="{APP_BASE_URL}/mis-reservas">Mis Reservas</a>.</p>',
     )
 
@@ -186,10 +204,10 @@ def send_balance_failed_email(renter, box, rent_request) -> None:
     pay = rent_request.payment or {}
     _send(
         renter.email,
-        f"Acción requerida: no pudimos cobrar el saldo — {rent_request.date}",
+        f"Acción requerida: no pudimos cobrar el saldo — {_fecha(rent_request.date)}",
         f"<p>Hola {renter.name},</p>"
         f"<p>Intentamos cobrar el saldo de <strong>{_mxn(pay.get('balance'))}</strong> de tu reservación del "
-        f"<strong>{rent_request.date}</strong> y la tarjeta fue rechazada.</p>"
+        f"<strong>{_fecha(rent_request.date)}</strong> y la tarjeta fue rechazada.</p>"
         f'<p><a href="{APP_BASE_URL}/mis-reservas">Paga el saldo con otra tarjeta</a> antes del '
         f"<strong>{_day(pay.get('balance_deadline'))}</strong>; de lo contrario la reserva se cancela y "
         f"se retiene el anticipo.</p>",
@@ -199,7 +217,7 @@ def send_balance_failed_email(renter, box, rent_request) -> None:
 def send_booking_cancelled_email(renter, owner, box, rent_request, outcome: dict, cancelled_by: str) -> None:
     """Both sides hear about a cancellation; the renter also learns the refund."""
     when = rent_request.date
-    where = box.location_in_stadium or box.id
+    where = _palco(box)
     if cancelled_by == "owner":
         renter_body = (f"<p>El propietario canceló tu reserva del palco ({where}) para el <strong>{when}</strong>.</p>"
                        f"<p>Te reembolsamos <strong>{_mxn(outcome['refund'])}</strong>, el total de lo pagado. "
@@ -229,11 +247,11 @@ def send_deposit_claimed_email(renter, box, rent_request, amount: float, reason:
     evidence = "".join(f"<li>{e}</li>" for e in deposit.get("claim_evidence", []))
     _send(
         renter.email,
-        f"Cargo al depósito en garantía — {rent_request.date}",
+        f"Cargo al depósito en garantía — {_fecha(rent_request.date)}",
         f"<p>Hola {renter.name},</p>"
-        f"<p>El propietario del palco ({box.location_in_stadium or box.id}) reclamó "
+        f"<p>El propietario del palco ({_palco(box)}) reclamó "
         f"<strong>{_mxn(amount)}</strong> del depósito en garantía de tu visita del "
-        f"<strong>{rent_request.date}</strong>.</p>"
+        f"<strong>{_fecha(rent_request.date)}</strong>.</p>"
         f"<p>Motivo: {reason}</p>"
         f"<p>Evidencia:</p><ul>{evidence}</ul>"
         f"<p>El resto del depósito, si lo hay, queda liberado. Si no estás de acuerdo, "
@@ -245,11 +263,11 @@ def send_deposit_claimed_email(renter, box, rent_request, amount: float, reason:
 def send_deposit_claim_disputed_email(owner, renter, box, rent_request, message: str) -> None:
     deposit = (rent_request.payment or {}).get("deposit") or {}
     body = (f"<p>{renter.name} no está de acuerdo con la reclamación de {_mxn(deposit.get('captured_amount'))} "
-            f"del depósito por el palco ({box.location_in_stadium or box.id}) el <strong>{rent_request.date}</strong>.</p>"
+            f"del depósito por el palco ({_palco(box)}) el <strong>{_fecha(rent_request.date)}</strong>.</p>"
             f"<p>Respuesta del arrendatario: &ldquo;{message}&rdquo;</p>"
             f"<p>Motivo original: {deposit.get('claim_reason')}</p>"
             f"<p>Reserva {rent_request.id}. PalcosMX revisará ambas versiones y decidirá el reembolso.</p>")
-    _send(owner.email, f"Respuesta a tu reclamación de depósito — {rent_request.date}",
+    _send(owner.email, f"Respuesta a tu reclamación de depósito — {_fecha(rent_request.date)}",
           f"<p>Hola {owner.name},</p>{body}")
     _admin(f"Reclamación de depósito disputada — reserva {rent_request.id}", body)
 
@@ -261,7 +279,7 @@ def send_dispute_alert_email(rent_request, dispute: dict) -> None:
         f"Contracargo en Stripe — reserva {rent_request.id}",
         f"<p>Un cliente disputó un cargo de <strong>{_mxn(dispute['amount'])}</strong> "
         f"(motivo: {dispute.get('reason')}) sobre la reserva {rent_request.id} del "
-        f"<strong>{rent_request.date}</strong>. Pago {dispute['intent_id']}, disputa {dispute['id']}.</p>"
+        f"<strong>{_fecha(rent_request.date)}</strong>. Pago {dispute['intent_id']}, disputa {dispute['id']}.</p>"
         f"<p>Responde con evidencia desde el panel de Stripe antes de la fecha límite. "
         f"El pago al propietario queda congelado hasta que se resuelva.</p>",
     )
@@ -280,10 +298,10 @@ def send_stranded_payment_refunded_email(renter, box, rent_request, amount: floa
            else "el palco ya no estaba disponible para esa fecha")
     _send(
         renter.email,
-        f"Pago reembolsado — {rent_request.date}",
+        f"Pago reembolsado — {_fecha(rent_request.date)}",
         f"<p>Hola {renter.name},</p>"
         f"<p>Recibimos tu pago de <strong>{_mxn(amount)}</strong> por el palco "
-        f"({box.location_in_stadium or box.id}) el <strong>{rent_request.date}</strong>, pero {why}. "
+        f"({_palco(box)}) el <strong>{_fecha(rent_request.date)}</strong>, pero {why}. "
         f"Te lo reembolsamos completo; tu banco puede tardar unos días en reflejarlo.</p>"
         f'<p><a href="{APP_BASE_URL}/mis-reservas">Ver Mis Reservas</a>.</p>',
     )
@@ -301,10 +319,10 @@ def _when(iso: str | None) -> str:
 def send_payment_reminder_email(renter, box, rent_request) -> None:
     _send(
         renter.email,
-        f"Recuerda pagar tu palco — {rent_request.date}",
+        f"Recuerda pagar tu palco — {_fecha(rent_request.date)}",
         f"<p>Hola {renter.name},</p>"
-        f"<p>Tu solicitud para el palco ({box.location_in_stadium or box.id}) el "
-        f"<strong>{rent_request.date}</strong> sigue aceptada, pero vence el "
+        f"<p>Tu solicitud para el palco ({_palco(box)}) el "
+        f"<strong>{_fecha(rent_request.date)}</strong> sigue aceptada, pero vence el "
         f"<strong>{_when((rent_request.payment or {}).get('pay_by'))}</strong> si no la pagas.</p>"
         f'<p><a href="{APP_BASE_URL}/mis-reservas">Pagar ahora</a>.</p>',
     )
@@ -313,9 +331,9 @@ def send_payment_reminder_email(renter, box, rent_request) -> None:
 def send_acceptance_expired_email(renter, box, rent_request) -> None:
     _send(
         renter.email,
-        f"Tu aceptación venció — {rent_request.date}",
+        f"Tu aceptación venció — {_fecha(rent_request.date)}",
         f"<p>Hola {renter.name},</p>"
-        f"<p>No recibimos el pago de tu solicitud para el palco ({box.location_in_stadium or box.id}) el "
-        f"<strong>{rent_request.date}</strong> dentro del plazo, así que la fecha volvió a quedar libre.</p>"
+        f"<p>No recibimos el pago de tu solicitud para el palco ({_palco(box)}) el "
+        f"<strong>{_fecha(rent_request.date)}</strong> dentro del plazo, así que la fecha volvió a quedar libre.</p>"
         f'<p>Si todavía te interesa, <a href="{APP_BASE_URL}/explorar">vuelve a solicitarla</a>.</p>',
     )

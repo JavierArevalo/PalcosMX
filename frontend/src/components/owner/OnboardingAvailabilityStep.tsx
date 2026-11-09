@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { formatDate, formatMXN } from "@/lib/format";
+import { useAuth } from "@/contexts/AuthContext";
 
 const outfit = { fontFamily: "'Outfit', sans-serif" } as const;
 
@@ -33,6 +34,7 @@ type AddedListing = { listing_id: string; date: string; price: number };
 
 export default function OnboardingAvailabilityStep({ box, onFinish }: { box: Box; onFinish: () => void }) {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
   const [added, setAdded] = useState<AddedListing[]>([]);
 
   const form = useForm<ListingValues>({
@@ -67,6 +69,22 @@ export default function OnboardingAvailabilityStep({ box, onFinish }: { box: Box
   };
 
   const err = form.formState.errors;
+
+  // Publishing needs a verified profile; while it is under review the
+  // banner above already says so, so don't show a form that would fail.
+  if (user?.owner?.status !== "verified") {
+    return (
+      <div className="space-y-6">
+        <p className="text-sm text-[oklch(0.65_0.010_260)]" style={outfit}>
+          Tu palco quedó registrado. En cuanto aprobemos tu perfil te avisaremos por correo y
+          podrás publicar fechas desde <strong className="text-white">Mis Palcos</strong>.
+        </p>
+        <Button onClick={onFinish} className="btn-gold w-full py-5 rounded-sm text-sm">
+          Entendido
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

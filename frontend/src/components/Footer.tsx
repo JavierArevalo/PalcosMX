@@ -8,6 +8,7 @@ import { motion } from "framer-motion";
 import { Mail, Phone, MapPin, Instagram, Twitter, Linkedin, Send, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import { HashLink } from "@/components/HashLink";
+import { useAuth } from "@/contexts/AuthContext";
 
 const outfitFont = { fontFamily: "'Outfit', sans-serif" } as const;
 
@@ -79,6 +80,7 @@ const cities = [
 ];
 
 export default function Footer() {
+  const { user } = useAuth();
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);
 
@@ -97,7 +99,8 @@ export default function Footer() {
 
   return (
     <footer id="footer" className="bg-[oklch(0.07_0.004_260)] border-t border-white/6">
-      {/* Early Access Banner */}
+      {/* Early Access Banner: a pitch to sign up, so only for visitors */}
+      {!user && (
       <div className="border-b border-white/6 py-16 lg:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl mx-auto text-center">
@@ -161,6 +164,7 @@ export default function Footer() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Main Footer */}
       <div className="py-16 lg:py-20">
