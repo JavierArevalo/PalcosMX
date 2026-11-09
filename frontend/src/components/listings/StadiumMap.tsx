@@ -4,7 +4,7 @@
  * list. Free Carto dark tiles (no API key).
  */
 import { useMemo } from "react";
-import { MapContainer, TileLayer, Marker, Popup } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, Popup, AttributionControl } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { FeedEntry, Stadium } from "@/lib/api";
@@ -64,10 +64,15 @@ export default function StadiumMap({
         attributionControl={false}
         style={{ height: "520px", width: "100%", background: "oklch(0.09 0.005 260)" }}
       >
-        {/* NOTE: OSM/CARTO attribution hidden for the private demo. Before any
-            public deploy, restore it: add <AttributionControl prefix={false} />
-            and the attribution prop on TileLayer. */}
-        <TileLayer url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" />
+        {/* CARTO's raster basemaps started requiring an API key and now render
+            "API KEY REQUIRED" tiles on public domains. Esri's dark canvas is
+            free without a key; its terms ask for attribution, kept below. */}
+        <AttributionControl prefix={false} position="bottomright" />
+        <TileLayer
+          url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+          attribution="Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ"
+          maxZoom={16}
+        />
         {summaries.map(({ stadium, count, minPrice }) => (
           <Marker key={stadium.id} position={[stadium.latitude, stadium.longitude]} icon={goldPin}>
             <Popup>
