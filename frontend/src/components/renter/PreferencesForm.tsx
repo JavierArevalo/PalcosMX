@@ -14,11 +14,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 
 const outfit = { fontFamily: "'Outfit', sans-serif" } as const;
 
+// Palcos are intimate: most seat 8 to 30 people.
 const CAPACITY_BUCKETS = [
   { value: "", label: "Capacidad — cualquiera" },
-  { value: "0-20", label: "Hasta 20 invitados" },
-  { value: "20-50", label: "20–50 invitados" },
-  { value: "50-100", label: "50–100 invitados" },
+  { value: "1-10", label: "Hasta 10 invitados" },
+  { value: "11-20", label: "11–20 invitados" },
+  { value: "21-40", label: "21–40 invitados" },
+  { value: "41+", label: "Más de 40 invitados" },
 ];
 
 export default function PreferencesForm({ onSaved }: { onSaved?: () => void }) {
@@ -69,31 +71,6 @@ export default function PreferencesForm({ onSaved }: { onSaved?: () => void }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-1.5">
-          <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>Precio mínimo (MXN)</Label>
-          <Input type="number" min="0" placeholder="p. ej. 5000" value={priceMin} onChange={(e) => setPriceMin(e.target.value)} />
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>Precio máximo (MXN)</Label>
-          <Input type="number" min="0" placeholder="p. ej. 20000" value={priceMax} onChange={(e) => setPriceMax(e.target.value)} />
-        </div>
-      </div>
-
-      <div className="space-y-1.5">
-        <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>Capacidad preferida</Label>
-        <select
-          value={bucket}
-          onChange={(e) => setBucket(e.target.value)}
-          className="w-full h-9 rounded-md border border-input bg-transparent px-3 text-sm text-white [&>option]:bg-[oklch(0.13_0.007_260)]"
-          style={outfit}
-        >
-          {CAPACITY_BUCKETS.map((b) => (
-            <option key={b.value} value={b.value}>{b.label}</option>
-          ))}
-        </select>
-      </div>
-
       <fieldset className="space-y-2">
         <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>Estadios preferidos</Label>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -112,6 +89,31 @@ export default function PreferencesForm({ onSaved }: { onSaved?: () => void }) {
       <div className="space-y-1.5">
         <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>Equipos preferidos (separados por coma)</Label>
         <Input placeholder="p. ej. Rayados, América" value={teams} onChange={(e) => setTeams(e.target.value)} />
+      </div>
+
+      <div className="space-y-1.5">
+        <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>Capacidad preferida</Label>
+        <select
+          value={bucket}
+          onChange={(e) => setBucket(e.target.value)}
+          className="w-full h-9 rounded-md border border-input bg-transparent px-3 text-sm text-white [&>option]:bg-[oklch(0.13_0.007_260)]"
+          style={outfit}
+        >
+          {CAPACITY_BUCKETS.map((b) => (
+            <option key={b.value} value={b.value}>{b.label}</option>
+          ))}
+        </select>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-1.5">
+          <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>Presupuesto mínimo (MXN, opcional)</Label>
+          <Input type="number" min="0" placeholder="p. ej. 5000" value={priceMin} onChange={(e) => setPriceMin(e.target.value)} />
+        </div>
+        <div className="space-y-1.5">
+          <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>Presupuesto máximo (MXN, opcional)</Label>
+          <Input type="number" min="0" placeholder="p. ej. 20000" value={priceMax} onChange={(e) => setPriceMax(e.target.value)} />
+        </div>
       </div>
 
       <div className="space-y-1.5">

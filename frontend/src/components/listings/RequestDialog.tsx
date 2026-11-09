@@ -204,7 +204,7 @@ export default function RequestDialog({
 
           <div className="space-y-1.5">
             <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>
-              ¿Necesitas servicio de catering?
+              Catering — ¿quieres que el propietario te comparta opciones?
             </Label>
             <RadioGroup
               value={form.watch("needs_catering") ?? undefined}
@@ -212,13 +212,16 @@ export default function RequestDialog({
               className="flex gap-6"
             >
               <label className="flex items-center gap-2 text-sm text-white" style={outfit}>
-                <RadioGroupItem value="yes" /> Sí, necesito catering
+                <RadioGroupItem value="yes" /> Sí, compárteme opciones
               </label>
               <label className="flex items-center gap-2 text-sm text-white" style={outfit}>
-                <RadioGroupItem value="no" /> No, yo lo proveo
+                <RadioGroupItem value="no" /> No, lo resuelvo por mi cuenta
               </label>
             </RadioGroup>
             {err.needs_catering && <p className="text-xs text-red-400" style={outfit}>Selecciona una opción</p>}
+            <p className="text-[11px] text-[oklch(0.50_0.008_260)]" style={outfit}>
+              PalcosMX no ofrece catering; el propietario puede recomendarte proveedores y tú contratas directo.
+            </p>
           </div>
 
           <div className="space-y-1.5">

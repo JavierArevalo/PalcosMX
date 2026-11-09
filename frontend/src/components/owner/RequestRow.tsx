@@ -132,7 +132,7 @@ export default function RequestRow({ request, box }: { request: BoxRequest; box:
             {request.needs_catering != null && (
               <div>
                 <span className="text-[oklch(0.50_0.008_260)]">Catering: </span>
-                {request.needs_catering ? "Necesita catering" : "Lo provee el arrendatario"}
+                {request.needs_catering ? "Pide opciones de catering (compártele contactos)" : "Lo resuelve por su cuenta"}
               </div>
             )}
           </div>

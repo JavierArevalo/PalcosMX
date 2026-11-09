@@ -57,7 +57,8 @@ def send_new_request_email(owner, box, rent_request) -> None:
             guests += f" (máx. {rent_request.max_guests})"
         details.append(f"<strong>Invitados:</strong> {guests}")
     if rent_request.needs_catering is not None:
-        catering = "Necesita catering" if rent_request.needs_catering else "Lo provee el arrendatario"
+        catering = ("Pide que le compartas opciones de catering" if rent_request.needs_catering
+                    else "Lo resuelve por su cuenta")
         details.append(f"<strong>Catering:</strong> {catering}")
     details_html = (
         "<ul>" + "".join(f"<li>{d}</li>" for d in details) + "</ul>" if details else ""

@@ -27,7 +27,7 @@ export default function Preferences() {
             Tus <span className="text-gold-gradient italic">Preferencias</span>
           </h1>
           <p className="text-sm text-[oklch(0.58_0.010_260)]" style={outfit}>
-            Personalizan "Sugeridos para mí" — todas son opcionales.
+            ¿Qué equipos y estadios te interesan? Con eso armamos "Sugeridos para mí". Todo es opcional.
           </p>
         </div>
 
