@@ -62,7 +62,10 @@ export default function OnboardingAvailabilityStep({ box, onFinish }: { box: Box
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
         <div className="space-y-1.5">
           <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>Fecha disponible</Label>
-          <Input type="date" {...form.register("date")} />
+          <Input type="date" min={new Date().toISOString().slice(0, 10)} className="[color-scheme:dark]" {...form.register("date")} />
+          <p className="text-[11px] text-[oklch(0.50_0.008_260)]" style={outfit}>
+            Abre el calendario con el ícono para elegir el día; si la escribes, sigue el formato que muestra el campo.
+          </p>
           {err.date && <p className="text-xs text-red-400" style={outfit}>{err.date.message}</p>}
         </div>
 

@@ -73,8 +73,12 @@ export default function Confirm() {
         <h1 className="text-4xl font-bold text-white mb-3" style={serif}>
           Confirma tu <span className="text-gold-gradient italic">Cuenta</span>
         </h1>
-        <p className="text-sm text-[oklch(0.58_0.010_260)] mb-8" style={outfit}>
-          Enviamos un código de confirmación a <span className="text-white">{user?.email}</span>.
+        <p className="text-sm text-[oklch(0.58_0.010_260)] mb-2" style={outfit}>
+          Enviamos un código de 6 dígitos a <span className="text-white">{user?.email}</span>.
+          Escríbelo aquí abajo.
+        </p>
+        <p className="text-xs text-[oklch(0.50_0.008_260)] mb-8" style={outfit}>
+          ¿No llega? Revisa tu carpeta de spam o correo no deseado; el código vence en 15 minutos.
         </p>
 
         {demoCode && (
@@ -105,7 +109,7 @@ export default function Confirm() {
           </Button>
 
           <div className="flex items-center justify-between text-xs" style={outfit}>
-            <button onClick={handleResend} className="text-[oklch(0.72_0.12_75)] hover:text-[oklch(0.82_0.10_80)] transition-colors">
+            <button onClick={handleResend} className="px-3 py-1.5 rounded-sm border border-[oklch(0.72_0.12_75/40%)] text-[oklch(0.82_0.10_80)] hover:text-white transition-colors">
               Reenviar código
             </button>
             <button

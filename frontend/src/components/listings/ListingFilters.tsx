@@ -13,10 +13,22 @@ const outfit = { fontFamily: "'Outfit', sans-serif" } as const;
 
 export type FeedMode = "available" | "deals" | "suggest" | "near";
 
+export type SortBy = "date" | "price" | "price_desc" | "capacity";
+
 export interface FilterState {
   mode: FeedMode;
   stadiumId: string;
-  sortBy: "price" | "capacity";
+  sortBy: SortBy;
+}
+
+export function sortEntries<T extends { date: string; price: number; capacity: number }>(entries: T[], sortBy: SortBy): T[] {
+  const out = [...entries];
+  switch (sortBy) {
+    case "price": return out.sort((a, b) => a.price - b.price);
+    case "price_desc": return out.sort((a, b) => b.price - a.price);
+    case "capacity": return out.sort((a, b) => b.capacity - a.capacity);
+    default: return out.sort((a, b) => a.date.localeCompare(b.date));
+  }
 }
 
 const MODES: Array<{ value: FeedMode; label: string; icon: typeof Tag; renterOnly: boolean }> = [
@@ -98,16 +110,16 @@ export default function ListingFilters({
           ))}
         </select>
 
-        {/* Sort (backend sorts only within a stadium) */}
+        {/* Sort: applied client-side to whatever feed is showing */}
         <select
           value={filters.sortBy}
-          onChange={(e) => onChange({ ...filters, sortBy: e.target.value as "price" | "capacity" })}
-          disabled={!filters.stadiumId}
-          className="h-9 rounded-sm border border-white/10 bg-transparent px-3 text-xs text-white disabled:opacity-40 [&>option]:bg-[oklch(0.13_0.007_260)]"
+          onChange={(e) => onChange({ ...filters, sortBy: e.target.value as SortBy })}
+          className="h-9 rounded-sm border border-white/10 bg-transparent px-3 text-xs text-white [&>option]:bg-[oklch(0.13_0.007_260)]"
           style={outfit}
-          title={filters.stadiumId ? undefined : "Elige un estadio para ordenar"}
         >
-          <option value="price">Ordenar: precio</option>
+          <option value="date">Ordenar: fecha</option>
+          <option value="price">Ordenar: precio, menor primero</option>
+          <option value="price_desc">Ordenar: precio, mayor primero</option>
           <option value="capacity">Ordenar: capacidad</option>
         </select>
       </div>

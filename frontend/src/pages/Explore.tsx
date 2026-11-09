@@ -10,7 +10,7 @@ import { List, Map as MapIcon, X } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import PageHeading from "@/components/PageHeading";
 import ListingCard from "@/components/listings/ListingCard";
-import ListingFilters, { type FilterState } from "@/components/listings/ListingFilters";
+import ListingFilters, { sortEntries, type FilterState } from "@/components/listings/ListingFilters";
 import RequestDialog from "@/components/listings/RequestDialog";
 import StadiumMap from "@/components/listings/StadiumMap";
 import { ListingGridSkeleton } from "@/components/FeaturedVenues";
@@ -20,7 +20,7 @@ import { useAuth } from "@/contexts/AuthContext";
 const outfit = { fontFamily: "'Outfit', sans-serif" } as const;
 
 function feedPath(filters: FilterState): string {
-  if (filters.stadiumId) return `/api/feed/by-stadium/${filters.stadiumId}?sort_by=${filters.sortBy}`;
+  if (filters.stadiumId) return `/api/feed/by-stadium/${filters.stadiumId}`;
   switch (filters.mode) {
     case "deals":
       return "/api/feed/best-deals";
@@ -37,7 +37,7 @@ export default function Explore() {
   const { user } = useAuth();
   const [, navigate] = useLocation();
   const search = useSearch();
-  const [filters, setFilters] = useState<FilterState>({ mode: "available", stadiumId: "", sortBy: "price" });
+  const [filters, setFilters] = useState<FilterState>({ mode: "available", stadiumId: "", sortBy: "date" });
   const [requestTarget, setRequestTarget] = useState<FeedEntry | null>(null);
   const [view, setView] = useState<"list" | "map">("list");
   // Hero-search filters arrive via the URL (?ciudad=…&fecha=…) and apply
@@ -78,11 +78,13 @@ export default function Explore() {
     </button>
   );
 
-  const visibleEntries = (entries ?? []).filter(
+  // "Mejores Ofertas" is ranked by the backend; every other feed sorts as chosen.
+  const filtered = (entries ?? []).filter(
     (e) =>
       (!cityFilter || e.stadium_city.toLowerCase() === cityFilter.toLowerCase()) &&
       (!dateFilter || e.date >= dateFilter),
   );
+  const visibleEntries = filters.mode === "deals" && !filters.stadiumId ? filtered : sortEntries(filtered, filters.sortBy);
 
   const filterChip = (label: string, onClear: () => void) => (
     <span
