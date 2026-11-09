@@ -66,6 +66,24 @@ The status is read from the database on every request, so a decision takes
 effect on the user's next click. See `docs/adr/0001-single-account-model.md`
 for why and `GLOSSARY.md` for the vocabulary.
 
+## Catalogue, events and browsing
+
+- **Stadiums** come from a curated list in `stadiums.py`; `ensure_stadiums()`
+  adds missing ones on every start, so production gets new venues without
+  a migration. Owners can't create stadiums.
+- **Events** per stadium live in `events.py`, a hand-maintained calendar.
+  `GET /api/stadiums/<id>/events` returns the upcoming ones; publishing a
+  date suggests the event and fills it in when the owner leaves it blank.
+  Update the calendar when the schedule is published.
+- **Demo listings** (palcos tagged `is_seed_data`) are moved forward in
+  whole weeks on start when their dates have passed, so the site is never
+  empty. Real owners' listings are never touched.
+- **Explorar** opens in a guided view: stadium → date → suites. The flat list
+  (with feed modes and date/price/capacity sorting) and the map remain.
+- **Requests** refuse guest counts above the palco's capacity, stay open
+  with a confirmation panel once sent, and treat catering as "ask the owner
+  for options", not a PalcosMX service.
+
 ## Payments
 
 PalcosMX is the escrow: every charge lands in the platform's Stripe balance
