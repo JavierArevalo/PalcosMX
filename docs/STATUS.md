@@ -106,11 +106,10 @@ production `PALCOS_DATABASE_URL`.
 
 ### In flight / proposed
 
-- Password reset by email: built on `feat/password-reset` (161 tests
-  pass); waiting for the owner to approve the push of the migration
-  commit, then fast-forward to `main`. The default Preview
-  `PALCOS_DATABASE_URL` (Neon `preview/shared`) makes migration branches
-  safe without a branch-scoped variable.
+- Password reset by email: merged to `main` 2026-11-09 (merge 5444402),
+  migration `fa81bcbe6e67` applied on deploy; `/api/auth/forgot-password`
+  and `/restablecer` verified live. Remote branch `feat/password-reset`
+  still needs deleting on GitHub.
 - Bulk publishing of dates from the stadium calendar (proposed card).
 - Load the current Liga MX season into `events.py` for all 19 stadiums;
   later a sports-data API via the daily runner.
