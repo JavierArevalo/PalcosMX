@@ -58,23 +58,36 @@ export default function RequestDialog({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const form = useForm<RequestValues>({ resolver: zodResolver(requestSchema) });
+  // The schema needs the palco's capacity, so it is built per entry.
+  const capacity = entry?.capacity ?? Number.MAX_SAFE_INTEGER;
+  const schema = requestSchema.superRefine((data, ctx) => {
+    for (const field of ["expected_guests", "max_guests"] as const) {
+      if (Number(data[field]) > capacity) {
+        ctx.addIssue({ code: "custom", path: [field], message: `Este palco admite hasta ${capacity} personas` });
+      }
+    }
+  });
+  const form = useForm<RequestValues>({ resolver: zodResolver(schema) });
   const err = form.formState.errors;
   // Set when the API refused the request because the account has no social
   // account yet: the dialog swaps to a link-your-social step, then retries
   // the same request once it's saved.
   const [pendingValues, setPendingValues] = useState<RequestValues | null>(null);
+  // Set once the request is sent: the dialog stays open with a clear
+  // confirmation instead of vanishing (testers felt lost).
+  const [sent, setSent] = useState<RentRequest | null>(null);
 
   const handleClose = () => {
     form.reset({ event_type: "", company: "", expected_guests: "", max_guests: "", message: "", needs_catering: undefined });
     setPendingValues(null);
+    setSent(null);
     onClose();
   };
 
   const onSubmit = async (values: RequestValues) => {
     if (!entry) return;
     try {
-      await post<RentRequest>("/api/requests", {
+      const created = await post<RentRequest>("/api/requests", {
         box_id: entry.box_id,
         date: entry.date,
         event_type: values.event_type.trim(),
@@ -84,12 +97,8 @@ export default function RequestDialog({
         needs_catering: values.needs_catering === "yes",
         message: values.message?.trim() || "",
       });
-      handleClose();
       queryClient.invalidateQueries({ queryKey: ["myRequests"] });
-      toast.success("Solicitud enviada al propietario", {
-        description: "Sigue su estado en Mis Reservas.",
-        action: { label: "Ver", onClick: () => navigate("/mis-reservas") },
-      });
+      setSent(created);
     } catch (e) {
       if (e instanceof ApiError && e.needsSocialMedia) {
         // Keep the dialog open and let the user link an account, then retry.
@@ -107,6 +116,31 @@ export default function RequestDialog({
   return (
     <Dialog open={entry !== null} onOpenChange={(open) => !open && handleClose()}>
       <DialogContent className="bg-[oklch(0.13_0.007_260)] border-white/10 max-h-[90vh] overflow-y-auto">
+        {sent ? (
+          <>
+            <DialogHeader>
+              <DialogTitle style={{ fontFamily: "'Cormorant Garamond', serif" }} className="text-2xl">
+                ¡Solicitud enviada!
+              </DialogTitle>
+              <DialogDescription style={outfit}>
+                {entry && <>{entry.stadium_name} · {formatDate(entry.date)} · {formatMXN(entry.price)}</>}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="rounded-md border border-[oklch(0.72_0.12_75/35%)] bg-[oklch(0.72_0.12_75/10%)] p-4 text-sm text-[oklch(0.80_0.008_80)] space-y-2" style={outfit}>
+              <p>El propietario ya recibió tu solicitud y tiene hasta 3 días para responder. Te avisaremos por correo.</p>
+              <p>Cuando la acepte, podrás pagar desde Mis Reservas. No se cobra nada hasta entonces.</p>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={handleClose} style={outfit}>
+                Seguir explorando
+              </Button>
+              <Button type="button" className="btn-gold rounded-sm" onClick={() => { handleClose(); navigate("/mis-reservas"); }}>
+                Ver Mis Reservas
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+        <>
         <DialogHeader>
           <DialogTitle style={{ fontFamily: "'Cormorant Garamond', serif" }} className="text-2xl">
             Solicitar esta suite
@@ -156,14 +190,14 @@ export default function RequestDialog({
               <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>
                 Invitados esperados
               </Label>
-              <Input type="number" min="1" placeholder="p. ej. 10" {...form.register("expected_guests")} />
+              <Input type="number" min="1" max={entry?.capacity} placeholder="p. ej. 10" {...form.register("expected_guests")} />
               {err.expected_guests && <p className="text-xs text-red-400" style={outfit}>{err.expected_guests.message}</p>}
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>
                 Máximo de invitados
               </Label>
-              <Input type="number" min="1" placeholder="p. ej. 15" {...form.register("max_guests")} />
+              <Input type="number" min="1" max={entry?.capacity} placeholder="p. ej. 15" {...form.register("max_guests")} />
               {err.max_guests && <p className="text-xs text-red-400" style={outfit}>{err.max_guests.message}</p>}
             </div>
           </div>
@@ -208,6 +242,8 @@ export default function RequestDialog({
             </Button>
           </DialogFooter>
         </form>
+        )}
+        </>
         )}
       </DialogContent>
     </Dialog>

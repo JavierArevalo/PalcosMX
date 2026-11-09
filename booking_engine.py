@@ -211,6 +211,11 @@ class BookingEngine:
             raise ValueError("No listing available for that date")
         if max_guests is not None and expected_guests is not None and max_guests < expected_guests:
             raise ValueError("El máximo de invitados no puede ser menor al número esperado.")
+        capacity = listing.capacity or box.capacity
+        for label, guests in (("esperado", expected_guests), ("máximo", max_guests)):
+            if guests is not None and guests > capacity:
+                raise ValueError(f"El número {label} de invitados ({guests}) supera la capacidad "
+                                 f"del palco ({capacity} personas).")
 
         # Snapshot the renter's track record BEFORE adding this request.
         history_summary = self._renter_history_summary(renter)
