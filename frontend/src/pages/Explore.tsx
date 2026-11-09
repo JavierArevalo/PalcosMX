@@ -6,13 +6,14 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
 import { toast } from "sonner";
-import { List, Map as MapIcon, X } from "lucide-react";
+import { List, Map as MapIcon, Route as RouteIcon, X } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import PageHeading from "@/components/PageHeading";
 import ListingCard from "@/components/listings/ListingCard";
 import ListingFilters, { sortEntries, type FilterState } from "@/components/listings/ListingFilters";
 import RequestDialog from "@/components/listings/RequestDialog";
 import StadiumMap from "@/components/listings/StadiumMap";
+import GuidedBrowse, { type GuidedSelection } from "@/components/listings/GuidedBrowse";
 import { ListingGridSkeleton } from "@/components/FeaturedVenues";
 import { api, type FeedEntry, type Stadium } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -39,7 +40,10 @@ export default function Explore() {
   const search = useSearch();
   const [filters, setFilters] = useState<FilterState>({ mode: "available", stadiumId: "", sortBy: "date" });
   const [requestTarget, setRequestTarget] = useState<FeedEntry | null>(null);
-  const [view, setView] = useState<"list" | "map">("list");
+  // Guided (stadium → date → suites) is the default; the flat list keeps
+  // the feed modes and sorting; the map shows everything geographically.
+  const [view, setView] = useState<"guided" | "list" | "map">("guided");
+  const [guided, setGuided] = useState<GuidedSelection>({ stadiumId: null, date: null });
   // Hero-search filters arrive via the URL (?ciudad=…&fecha=…) and apply
   // client-side on top of whatever feed mode is active.
   const [cityFilter, setCityFilter] = useState(() => new URLSearchParams(search).get("ciudad") ?? "");
@@ -49,21 +53,22 @@ export default function Explore() {
   const { data: entries, isLoading } = useQuery({
     queryKey: ["feed", path],
     queryFn: () => api<FeedEntry[]>(path),
+    enabled: view === "list",
   });
 
-  // The map always shows the full availability picture, independent of filters.
-  const { data: allEntries } = useQuery({
+  // Guided and map views work from the full availability picture.
+  const { data: allEntries, isLoading: allLoading } = useQuery({
     queryKey: ["feed", "/api/feed/available"],
     queryFn: () => api<FeedEntry[]>("/api/feed/available"),
-    enabled: view === "map",
+    enabled: view !== "list",
   });
   const { data: stadiums } = useQuery({
     queryKey: ["stadiums"],
     queryFn: () => api<Stadium[]>("/api/stadiums"),
-    enabled: view === "map",
+    enabled: view !== "list",
   });
 
-  const viewBtn = (v: "list" | "map", icon: React.ReactNode, label: string) => (
+  const viewBtn = (v: "guided" | "list" | "map", icon: React.ReactNode, label: string) => (
     <button
       onClick={() => setView(v)}
       className={`flex items-center gap-1.5 px-3.5 py-2 rounded-sm text-xs font-medium transition-all border ${
@@ -127,28 +132,50 @@ export default function Explore() {
 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex-1 min-w-0">
-          <ListingFilters filters={filters} onChange={setFilters} />
+          {view === "list" ? (
+            <ListingFilters filters={filters} onChange={setFilters} />
+          ) : (
+            <p className="text-sm text-[oklch(0.58_0.010_260)] mb-10" style={outfit}>
+              {view === "guided"
+                ? "Primero el estadio, luego la fecha, luego el palco."
+                : "Toca un estadio en el mapa para ver sus palcos."}
+            </p>
+          )}
         </div>
         <div className="flex gap-2 mb-10">
+          {viewBtn("guided", <RouteIcon size={13} />, "Guiada")}
           {viewBtn("list", <List size={13} />, "Lista")}
           {viewBtn("map", <MapIcon size={13} />, "Mapa")}
         </div>
       </div>
 
-      {(cityFilter || dateFilter) && view === "list" && (
+      {(cityFilter || dateFilter) && view !== "map" && (
         <div className="flex flex-wrap gap-2 -mt-4 mb-8">
           {cityFilter && filterChip(`Ciudad: ${cityFilter}`, () => setCityFilter(""))}
           {dateFilter && filterChip(`Desde: ${dateFilter}`, () => setDateFilter(""))}
         </div>
       )}
 
-      {view === "map" ? (
+      {view === "guided" ? (
+        <GuidedBrowse
+          entries={(allEntries ?? []).filter(
+            (e) =>
+              (!cityFilter || e.stadium_city.toLowerCase() === cityFilter.toLowerCase()) &&
+              (!dateFilter || e.date >= dateFilter),
+          )}
+          stadiums={stadiums ?? []}
+          isLoading={allLoading}
+          selection={guided}
+          onChange={setGuided}
+          onRequest={handleRequest}
+        />
+      ) : view === "map" ? (
         <StadiumMap
           stadiums={stadiums ?? []}
           entries={allEntries ?? []}
           onSelectStadium={(stadiumId) => {
-            setFilters({ ...filters, stadiumId });
-            setView("list");
+            setGuided({ stadiumId, date: null });
+            setView("guided");
           }}
         />
       ) : isLoading ? (
