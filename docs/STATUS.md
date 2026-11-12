@@ -60,6 +60,15 @@ Env: see `.env.example`. Never commit `.env`.
 Branch before editing. Small verified commits. No AI attribution. No
 secrets in code or logs. Spanish UI. Engine methods flush, never commit.
 
+## Versions
+
+- **v1.0** = tag `v1.0` on `main` (2026-11-12): the platform as tested with
+  the first user, including the launch-test polish and password reset.
+  `git checkout v1.0` brings it back.
+- **v1.1** = everything built from the first-user feedback
+  (`docs/feedback/2026-11-10-prueba-primer-usuario.pdf` and the shared doc).
+  Tag `v1.1` on `main` when that round ships.
+
 ## Production readiness (2026-11-09, evening)
 
 Live site: https://palcos-mx.com (bought 2026-11-09 through Vercel; www
