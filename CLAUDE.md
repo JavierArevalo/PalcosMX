@@ -8,7 +8,9 @@ next), then `docs/HANDOFF.md` (architecture), `GLOSSARY.md` (vocabulary) and
 
 - Branch before the first edit. Never edit on `main`.
 - Small commits, one logical change each, verified before the next.
-- No `Co-Authored-By` trailers or AI attribution in commits or PRs.
+- Commits end with a `Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>`
+  trailer, per this fork owner's (Javier's) standing instruction — this
+  overrides the no-attribution convention this file originally shipped with.
 - Never print, log or commit secrets. `.env` is gitignored.
 - UI copy in Spanish. Keep the existing visual language.
 - Engine and auth methods only `flush()`; the request commits (`app.py`).
@@ -22,13 +24,15 @@ next), then `docs/HANDOFF.md` (architecture), `GLOSSARY.md` (vocabulary) and
    `tail` inside a `&&` chain that commits or pushes.
 3. `cd frontend && npm run check && npm run build` must pass.
 4. Merge to `main` by fast-forward (or a PR when the owner wants review).
-   A push to `main` deploys production on Vercel. Any migration runs
-   there on boot.
-5. A branch that adds a migration is safe to push: the default Preview
-   `PALCOS_DATABASE_URL` points every preview at Neon `preview/shared`,
-   never production. Add a branch-scoped Preview variable only to give a
-   preview its own data; Vercel accepts it once the branch exists on
-   GitHub (push a migration-free commit first).
+   A push to `main` deploys production on **Render** (not Vercel — see
+   "Infrastructure"). Any migration runs there automatically on boot
+   (`db.py`'s `init_db()` calls `alembic upgrade head`).
+5. There's no separate preview environment here: local dev and the Render
+   deployment share the same Neon database (the direct connection string
+   locally, the pooled one in `render.yaml`). A migration is still safe to
+   push — it's been tested against a copy of production data before
+   landing — but there's no isolated preview DB to try it on first the way
+   Mauricio's upstream Vercel setup has.
 6. Delete merged branches. Only `main` lives on origin.
 7. Several agents may work at once. Each works in its own worktree and
    branch; two agents never edit the same files. Check `git status` for
@@ -49,17 +53,32 @@ Tests and scripts must use a temporary database via `PALCOS_DATABASE_URL`;
 
 ## Infrastructure
 
-- GitHub `Mau-Hurtado/PalcosMX` (origin). `javier` remote is a public fork: never push there.
-- Vercel project `palcos-mx`, team `purveyors-of-fate`; production from `main`
-  at https://palcos-mx.com (domain and DNS managed by Vercel; Resend uses it).
-  Previews are behind Vercel Authentication.
-- Neon project `palcos-mx` (`aged-waterfall-09361359`): production = branch
-  `main`; previews use branch `preview/shared`.
-- Stripe sandbox for tests; production has no live key yet.
-- Environment variables: see `.env.example`. Production needs
-  `PALCOS_DATABASE_URL`, `PALCOS_SECRET_KEY`, `RESEND_API_KEY`,
-  `RESEND_FROM_EMAIL`, `APP_BASE_URL`, `CRON_SECRET`, `PALCOS_ADMIN_EMAIL`,
-  and `STRIPE_SECRET_KEY` once payments go live.
+This is Javier's independent fork — it does not share any production
+infrastructure with Mauricio's upstream (separate Neon project, separate
+deployment, separate domain). The notes below describe *this* fork's setup.
+
+- GitHub `JavierArevalo/PalcosMX` (origin) — this is the real origin here;
+  push to it normally. A `mau` remote tracks `Mau-Hurtado/PalcosMX` (his
+  actively-developed upstream) purely so future updates from him can be
+  pulled in deliberately; nothing here should ever push to `mau`.
+- Hosting: **Render**, not Vercel — a Blueprint (`render.yaml`) defining a
+  web service (`palcos`, Docker + gunicorn, free plan) and a cron job
+  (`palcos-runner`, runs `runner.py` every 5 minutes). Both auto-deploy on
+  push to `main`. Live at https://palcos.onrender.com.
+- Database: Neon Postgres, a separate project from Mauricio's
+  (`ep-super-flower-axpb8dnd`) — pooled connection string in Render, direct
+  connection string for local dev. No separate preview branch; see "How
+  work flows" above.
+- Domain: `palcosmx.com`, registered and DNS-managed through **Cloudflare**
+  (not Vercel). SPF/DKIM/DMARC verified there for Resend.
+- Stripe: no key configured on this deployment yet — payments stay in the
+  self-reported "Marcar Pago Completado" fallback mode. See README's Next
+  Steps (marked high priority).
+- Env vars actually set on Render right now: `PALCOS_DATABASE_URL`,
+  `PALCOS_SECRET_KEY`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`,
+  `APP_BASE_URL`. Not yet set: `CRON_SECRET`, `PALCOS_ADMIN_EMAIL`,
+  `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` — see `.env.example` for
+  what each does.
 
 ## Gotchas
 

@@ -1,5 +1,13 @@
 # Status — updated 2026-11-09
 
+> **Note (added on Javier's fork):** everything below — the Vercel project,
+> the Neon project, the live domain, the Stripe account — describes
+> Mauricio's own independent deployment at the time his `main` was merged
+> into this fork. This fork runs its own separate infrastructure (Render +
+> a different Neon project + `palcosmx.com`; see `CLAUDE.md`'s
+> "Infrastructure" section for what's actually true here). Kept as-is below
+> as a historical/handoff record of the code's origin, not this fork's status.
+
 The living record of where PalcosMX stands. Every session ends by updating
 this file: what landed, what is open, what the owner must do. Start from
 `main`; read `CLAUDE.md` first.
