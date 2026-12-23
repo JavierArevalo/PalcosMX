@@ -13,6 +13,10 @@ with Base44 touches). **Live at [palcosmx.com](https://palcosmx.com).**
 
 ## Next steps
 
+- [ ] **(Low priority)** Delete the old `palcos` Render service / account —
+  retired after migrating to a separate, billing-isolated Render account
+  and cutting `palcosmx.com` over to it. Currently just sitting suspended,
+  not costing anything, but worth cleaning up eventually.
 - [ ] Test and send real notification emails to actual renters/owners (not
   just the demo accounts) to confirm deliverability at small scale.
 - [x] Renter → owner account upgrade path — done: there is one kind of
@@ -164,6 +168,13 @@ Run the tests with `uv run pytest`.
 
 ## What changed most recently
 
+- **Moved to a dedicated Render account, live on the real domain.** The web
+  service now runs on its own Render account (separate from an unrelated
+  project whose billing issue had been suspending this one too) and
+  `palcosmx.com` is cut over to it directly — verified domain, valid SSL,
+  Cloudflare proxied. The repo is also now private, with Mauricio's 65
+  commits merged in beforehand (see git history) and this repo established
+  as the single shared one going forward.
 - **Competing requests are only rejected at payment time, not at accept
   time.** Accepting a request no longer mass-rejects every other pending
   request for that box/date — they stay available as backups. If the
