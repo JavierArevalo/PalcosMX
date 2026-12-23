@@ -1,6 +1,9 @@
-# Render Blueprint — deploys the web service + the runner.py cron job
-# from the same Dockerfile. Secrets (sync: false) are entered once in the
-# Render dashboard on first deploy, never committed here.
+# Render Blueprint — deploys just the web service from the Dockerfile.
+# runner.py used to also run here as a Render Cron Job; it's now scheduled
+# via GitHub Actions instead (.github/workflows/runner.yml) — free on this
+# private repo at this cadence, and Render Cron Jobs have no free tier at
+# all. Secrets (sync: false) are entered once in the Render dashboard on
+# first deploy, never committed here.
 services:
   - type: web
     name: palcos
@@ -13,23 +16,6 @@ services:
       - key: PALCOS_DATABASE_URL
         sync: false
       - key: PALCOS_SECRET_KEY
-        sync: false
-      - key: RESEND_API_KEY
-        sync: false
-      - key: RESEND_FROM_EMAIL
-        sync: false
-      - key: APP_BASE_URL
-        value: https://palcos.onrender.com
-
-  - type: cron
-    name: palcos-runner
-    runtime: docker
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
-    dockerCommand: "uv run python runner.py"
-    schedule: "*/5 * * * *"
-    envVars:
-      - key: PALCOS_DATABASE_URL
         sync: false
       - key: RESEND_API_KEY
         sync: false

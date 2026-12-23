@@ -1,0 +1,37 @@
+name: Rent-request runner
+
+# Runs runner.py on a schedule — the same job that used to run as a Render
+# Cron Job. Render Cron Jobs have no free tier at all; this costs nothing
+# as long as the repo stays under GitHub Actions' free-minutes allowance
+# for private repos (public repos: no limit either way). See README for
+# the cadence/cost tradeoff this was chosen under.
+#
+# Required repo secrets (Settings -> Secrets and variables -> Actions):
+#   PALCOS_DATABASE_URL  - the POOLED Neon connection string (same one
+#                          used by Render), since this fires frequently
+#   RESEND_API_KEY
+#   RESEND_FROM_EMAIL
+#   APP_BASE_URL         - https://palcos.onrender.com
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch: {}  # lets you trigger a run manually from the Actions tab
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+
+      - name: Run runner.py
+        env:
+          PALCOS_DATABASE_URL: ${{ secrets.PALCOS_DATABASE_URL }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RESEND_FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+        run: uv run python runner.py

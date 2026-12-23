@@ -61,14 +61,21 @@ deployment, separate domain). The notes below describe *this* fork's setup.
   push to it normally. A `mau` remote tracks `Mau-Hurtado/PalcosMX` (his
   actively-developed upstream) purely so future updates from him can be
   pulled in deliberately; nothing here should ever push to `mau`.
-- Hosting: **Render**, not Vercel — a Blueprint (`render.yaml`) defining a
-  web service (`palcos`, Docker + gunicorn, free plan) and a cron job
-  (`palcos-runner`, runs `runner.py` every 5 minutes). Both auto-deploy on
+- Hosting: **Render**, not Vercel — a Blueprint (`render.yaml`) defining just
+  the web service (`palcos`, Docker + gunicorn, free plan). Auto-deploys on
   push to `main`. Live at https://palcos.onrender.com.
+- Background jobs: `runner.py` runs via a **GitHub Actions** workflow
+  (`.github/workflows/runner.yml`) on a 30-minute schedule — not a Render
+  Cron Job (Render Cron Jobs have no free tier at all; this repo is
+  private, so Actions minutes aren't unlimited either, but 30-minute
+  cadence comfortably fits the free allowance — see README for the math).
+  Needs 4 repo secrets set (Settings -> Secrets and variables -> Actions):
+  `PALCOS_DATABASE_URL` (pooled), `RESEND_API_KEY`, `RESEND_FROM_EMAIL`,
+  `APP_BASE_URL`.
 - Database: Neon Postgres, a separate project from Mauricio's
-  (`ep-super-flower-axpb8dnd`) — pooled connection string in Render, direct
-  connection string for local dev. No separate preview branch; see "How
-  work flows" above.
+  (`ep-super-flower-axpb8dnd`) — pooled connection string for both Render
+  and the GitHub Actions runner, direct connection string for local dev.
+  No separate preview branch; see "How work flows" above.
 - Domain: `palcosmx.com`, registered and DNS-managed through **Cloudflare**
   (not Vercel). SPF/DKIM/DMARC verified there for Resend.
 - Stripe: no key configured on this deployment yet — payments stay in the

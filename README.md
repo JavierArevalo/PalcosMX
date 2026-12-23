@@ -209,9 +209,14 @@ Run the tests with `uv run pytest`.
   domain (`palcosmx.com`, SPF/DKIM/DMARC configured through Cloudflare DNS,
   since that's where the domain is registered) — can email any real
   recipient, not just a sandboxed test address.
-- **Deployed to production on Render** — a web service (Docker + gunicorn)
-  and a cron job (`runner.py` on a 5-minute schedule), both defined in
-  `render.yaml` as a Blueprint.
+- **Deployed to production on Render** — a web service (Docker + gunicorn),
+  defined in `render.yaml` as a Blueprint.
+- **`runner.py` runs via GitHub Actions on a 30-minute schedule**
+  (`.github/workflows/runner.yml`), not a Render Cron Job — Render Cron
+  Jobs have no free tier at all, while Actions is free at this cadence on
+  this (private) repo. 30 minutes is the worst-case delay before an owner
+  is emailed about a new request, a reminder fires, or a payment/deposit
+  rule runs — acceptable for this app's actual traffic.
 - **Owner onboarding rebuilt**: register a box → publish availability → a
   choice screen (add another box / connect payment / go to dashboard).
   Reachable directly from the landing page / navbar ("Para Propietarios"),
@@ -241,7 +246,7 @@ Run the tests with `uv run pytest`.
 | Backend | Flask + SQLAlchemy, served by Gunicorn in production |
 | Database | Postgres via [Neon](https://neon.tech) (pooled connection in production), schema migrations via Alembic |
 | Email | [Resend](https://resend.com) API, verified custom domain (`palcosmx.com`) for real deliverability |
-| Background jobs | Standalone `runner.py`, scheduled as a Render Cron Job (not an in-process scheduler) |
+| Background jobs | Standalone `runner.py` (not an in-process scheduler), scheduled via a GitHub Actions workflow every 30 minutes — free on this private repo at this cadence; Render Cron Jobs have no free tier |
 | Hosting | [Render](https://render.com) — a Docker-based web service + cron job, both built from one multi-stage `Dockerfile` |
 | Frontend | React 19 + TypeScript, Vite, Tailwind CSS v4, [wouter](https://github.com/molefrog/wouter) (routing), TanStack Query, react-hook-form + zod, shadcn/Radix UI, Framer Motion, Sonner (toasts) |
 | Auth | Server-signed Flask session cookies (7-day persistence), no third-party auth provider |
