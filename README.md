@@ -9,7 +9,7 @@ Accounts, boxes, listings and bookings persist to Postgres (Neon), the site
 has real login + onboarding (roadmap Screens 1–3) plus a live rent-request
 notification pipeline (Resend), and the UI is a React + Tailwind single-page
 app in Spanish ("Cinematic Dark Luxury" design, adopted from the Manus demo
-with Base44 touches). **Live at [palcos.onrender.com](https://palcos.onrender.com).**
+with Base44 touches). **Live at [palcosmx.com](https://palcosmx.com).**
 
 ## Next steps
 

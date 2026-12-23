@@ -22,4 +22,4 @@ services:
       - key: RESEND_FROM_EMAIL
         sync: false
       - key: APP_BASE_URL
-        value: https://palcos.onrender.com
+        value: https://palcosmx.com

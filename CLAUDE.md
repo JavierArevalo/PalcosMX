@@ -63,7 +63,10 @@ deployment, separate domain). The notes below describe *this* fork's setup.
   pulled in deliberately; nothing here should ever push to `mau`.
 - Hosting: **Render**, not Vercel — a Blueprint (`render.yaml`) defining just
   the web service (`palcos`, Docker + gunicorn, free plan). Auto-deploys on
-  push to `main`. Live at https://palcos.onrender.com.
+  push to `main`. Live at https://palcosmx.com (custom domain, verified and
+  SSL-active). On its own Render account, deliberately separate from any
+  other project, specifically so one project's billing/suspension can't
+  affect another's.
 - Background jobs: `runner.py` runs via a **GitHub Actions** workflow
   (`.github/workflows/runner.yml`) on a 30-minute schedule — not a Render
   Cron Job (Render Cron Jobs have no free tier at all; this repo is
@@ -77,7 +80,9 @@ deployment, separate domain). The notes below describe *this* fork's setup.
   and the GitHub Actions runner, direct connection string for local dev.
   No separate preview branch; see "How work flows" above.
 - Domain: `palcosmx.com`, registered and DNS-managed through **Cloudflare**
-  (not Vercel). SPF/DKIM/DMARC verified there for Resend.
+  (not Vercel). SPF/DKIM/DMARC verified there for Resend; root and `www`
+  CNAMEs point at Render (DNS only, not proxied — Render needs direct
+  visibility for domain verification/SSL; safe to revisit proxying later).
 - Stripe: no key configured on this deployment yet — payments stay in the
   self-reported "Marcar Pago Completado" fallback mode. See README's Next
   Steps (marked high priority).
