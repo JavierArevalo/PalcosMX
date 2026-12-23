@@ -10,6 +10,7 @@ import { api, post, del, type Box, type Stadium, type BoxListing, type StadiumEv
 import { formatMXN, formatDate } from "@/lib/format";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 
 const outfit = { fontFamily: "'Outfit', sans-serif" } as const;
 const serif = { fontFamily: "'Cormorant Garamond', serif" } as const;
@@ -52,7 +53,7 @@ function ListingForm({ box, onDone }: { box: Box; onDone: () => void }) {
   return (
     <div className="border border-white/8 rounded-md p-3 space-y-2 bg-white/[0.02]">
       <div className="grid grid-cols-2 gap-2">
-        <Input type="date" min={new Date().toISOString().slice(0, 10)} value={date} onChange={(e) => setDate(e.target.value)} className="[color-scheme:dark] text-xs" title="Elige la fecha en el calendario" />
+        <DatePicker value={date} onChange={setDate} min={new Date().toISOString().slice(0, 10)} className="h-8 text-xs" />
         <Input type="number" min="0" step="0.01" placeholder="Precio (MXN)" value={price} onChange={(e) => setPrice(e.target.value)} className="text-xs" />
       </div>
       <Input placeholder={knownEvent ? knownEvent : "Evento (p. ej. Clásico Regiomontano)"} value={description || (knownEvent && !description ? "" : description)} onChange={(e) => setDescription(e.target.value)} className="text-xs" />

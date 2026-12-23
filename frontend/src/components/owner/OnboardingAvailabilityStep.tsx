@@ -15,6 +15,7 @@ import { api, post, type Box, type StadiumEvent } from "@/lib/api";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { DatePicker } from "@/components/ui/date-picker";
 import { formatDate, formatMXN } from "@/lib/format";
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -91,10 +92,11 @@ export default function OnboardingAvailabilityStep({ box, onFinish }: { box: Box
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
         <div className="space-y-1.5">
           <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>Fecha disponible</Label>
-          <Input type="date" min={new Date().toISOString().slice(0, 10)} className="[color-scheme:dark]" {...form.register("date")} />
-          <p className="text-[11px] text-[oklch(0.50_0.008_260)]" style={outfit}>
-            Abre el calendario con el ícono para elegir el día; si la escribes, sigue el formato que muestra el campo.
-          </p>
+          <DatePicker
+            value={form.watch("date") ?? ""}
+            onChange={(v) => form.setValue("date", v, { shouldValidate: true })}
+            min={new Date().toISOString().slice(0, 10)}
+          />
           {err.date && <p className="text-xs text-red-400" style={outfit}>{err.date.message}</p>}
         </div>
 

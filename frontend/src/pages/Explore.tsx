@@ -83,13 +83,19 @@ export default function Explore() {
     </button>
   );
 
-  // "Mejores Ofertas" is ranked by the backend; every other feed sorts as chosen.
+  // "Mejores Ofertas" defaults to the backend's own ranking, but an explicit
+  // sort choice (anything other than the untouched "date" default) must
+  // always apply — previously it was ignored in this mode no matter what
+  // the user picked, which is what the "Ordenar por Precio" feedback hit.
   const filtered = (entries ?? []).filter(
     (e) =>
       (!cityFilter || e.stadium_city.toLowerCase() === cityFilter.toLowerCase()) &&
       (!dateFilter || e.date >= dateFilter),
   );
-  const visibleEntries = filters.mode === "deals" && !filters.stadiumId ? filtered : sortEntries(filtered, filters.sortBy);
+  const visibleEntries =
+    filters.mode === "deals" && !filters.stadiumId && filters.sortBy === "date"
+      ? filtered
+      : sortEntries(filtered, filters.sortBy);
 
   const filterChip = (label: string, onClear: () => void) => (
     <span
