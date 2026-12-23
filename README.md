@@ -19,6 +19,13 @@ with Base44 touches). **Live at [palcosmx.com](https://palcosmx.com).**
   not costing anything, but worth cleaning up eventually.
 - [ ] Test and send real notification emails to actual renters/owners (not
   just the demo accounts) to confirm deliverability at small scale.
+- [ ] A tester's work-email confirmation code never arrived, almost
+  certainly their employer's corporate spam gateway (Mimecast/Proofpoint/
+  Defender-style sender-reputation filtering of an unfamiliar domain), not
+  a code-side bug — SPF/DKIM/DMARC on `palcosmx.com` are correctly
+  configured and the UI already prompts to check spam / resend. The only
+  real fix is the recipient's IT allowlisting the sending domain, which is
+  outside this app's control; no action planned unless it recurs at scale.
 - [x] Renter → owner account upgrade path — done: there is one kind of
   account, and owning suites is a capability added through an owner profile
   (see "Single account model" below).
@@ -168,6 +175,21 @@ Run the tests with `uv run pytest`.
 
 ## What changed most recently
 
+- **Triaged initial user feedback (6 points, in Spanish) against the live
+  site.** Four were already fixed by Mauricio's prior work (confirmation-code
+  UX copy + spam-folder hint, full stadium list in the onboarding dropdown,
+  event-name auto-suggestion from date+stadium, and the single-account model
+  already solving "need two accounts with the same email" — see "Single
+  account model"). Two were real, now fixed: `Explore.tsx` was silently
+  ignoring an explicit sort choice whenever "Mejores Ofertas" mode was active
+  with no stadium filter; and the native `<input type="date">` was rejecting
+  typed dates that didn't match the browser/OS locale's expected format
+  ("Valor no Válido") — replaced with a calendar-only `DatePicker` (new
+  `ui/date-picker.tsx`, `ui/calendar.tsx`, `ui/popover.tsx`) everywhere an
+  owner enters a listing date, removing the typed-input path entirely. One
+  point (a work email's confirmation code not arriving) is a corporate
+  spam-filter/gateway decision on the recipient's side, not something fixable
+  here — see the "Next steps" note below.
 - **Moved to a dedicated Render account, live on the real domain.** The web
   service now runs on its own Render account (separate from an unrelated
   project whose billing issue had been suspending this one too) and
