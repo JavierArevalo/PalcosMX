@@ -2,10 +2,10 @@
  * Screen 3 / renter settings: price range, capacity, preferred stadiums
  * and teams — feeds the "Sugeridos" feed scoring.
  */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { api, put, type Me, type Stadium } from "@/lib/api";
+import { api, put, type FeedEntry, type Me, type Stadium } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -40,6 +40,17 @@ export default function PreferencesForm({ onSaved }: { onSaved?: () => void }) {
     queryKey: ["stadiums"],
     queryFn: () => api<Stadium[]>("/api/stadiums"),
   });
+  // Same "has something to rent" filter as the guided browse view — the
+  // full catalogue includes stadiums no owner has listed a palco in yet,
+  // which made this list confusing to pick from.
+  const { data: availableEntries } = useQuery({
+    queryKey: ["feed", "/api/feed/available"],
+    queryFn: () => api<FeedEntry[]>("/api/feed/available"),
+  });
+  const stadiumsWithPalcos = useMemo(() => {
+    const ids = new Set((availableEntries ?? []).map((e) => e.stadium_id));
+    return (stadiums ?? []).filter((s) => ids.has(s.id));
+  }, [stadiums, availableEntries]);
 
   const toggleStadium = (id: string, checked: boolean) =>
     setStadiumIds((prev) => (checked ? [...prev, id] : prev.filter((s) => s !== id)));
@@ -73,8 +84,13 @@ export default function PreferencesForm({ onSaved }: { onSaved?: () => void }) {
     <div className="space-y-5">
       <fieldset className="space-y-2">
         <Label className="text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>Estadios preferidos</Label>
+        {stadiumsWithPalcos.length === 0 ? (
+          <p className="text-sm text-[oklch(0.58_0.010_260)] italic" style={outfit}>
+            Por ahora no hay palcos publicados en ningún estadio.
+          </p>
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {(stadiums ?? []).map((s) => (
+          {stadiumsWithPalcos.map((s) => (
             <label key={s.id} className="flex items-center gap-2 text-sm text-[oklch(0.80_0.008_80)] cursor-pointer" style={outfit}>
               <Checkbox
                 checked={stadiumIds.includes(s.id)}
@@ -84,6 +100,7 @@ export default function PreferencesForm({ onSaved }: { onSaved?: () => void }) {
             </label>
           ))}
         </div>
+        )}
       </fieldset>
 
       <div className="space-y-1.5">
