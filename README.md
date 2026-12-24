@@ -175,6 +175,21 @@ Run the tests with `uv run pytest`.
 
 ## What changed most recently
 
+- **Triaged a second round of tester feedback (7 points, in Spanish).** Six
+  were already fixed by Mauricio's prior work: preferences now ask about
+  stadiums/teams before price, capacity buckets match real palco sizes
+  (8–40, not up to 100), catering is explicitly framed as owner-arranged
+  rather than a PalcosMX service, guest counts above a palco's capacity are
+  refused both client- and server-side (with a regression test for the
+  exact 50-vs-55 scenario reported), the explore page defaults to a guided
+  stadium → date → suite flow instead of one flat grid, and submitting a
+  request now shows a persistent "¡Solicitud enviada!" confirmation instead
+  of just closing the dialog. One was real, now fixed: "Estadios
+  preferidos" in `/preferencias` listed the full 19-stadium catalogue
+  regardless of whether any owner had actually listed a palco there —
+  confusing to pick from, same root cause as the capacity-bucket mismatch.
+  Now filtered to stadiums with real availability, reusing the same filter
+  `GuidedBrowse.tsx` already applied for the same reason.
 - **Triaged initial user feedback (6 points, in Spanish) against the live
   site.** Four were already fixed by Mauricio's prior work (confirmation-code
   UX copy + spam-folder hint, full stadium list in the onboarding dropdown,
