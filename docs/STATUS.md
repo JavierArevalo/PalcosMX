@@ -1,16 +1,70 @@
-# Status — updated 2026-11-09
-
-> **Note (added on Javier's fork):** everything below — the Vercel project,
-> the Neon project, the live domain, the Stripe account — describes
-> Mauricio's own independent deployment at the time his `main` was merged
-> into this fork. This fork runs its own separate infrastructure (Render +
-> a different Neon project + `palcosmx.com`; see `CLAUDE.md`'s
-> "Infrastructure" section for what's actually true here). Kept as-is below
-> as a historical/handoff record of the code's origin, not this fork's status.
+# Status — updated 2026-12-25
 
 The living record of where PalcosMX stands. Every session ends by updating
 this file: what landed, what is open, what the owner must do. Start from
 `main`; read `CLAUDE.md` first.
+
+## Current status (this fork — read this first)
+
+- Live at [palcosmx.com](https://palcosmx.com), on Render (its own
+  billing-isolated account), Neon Postgres (a separate project from
+  Mauricio's), Cloudflare-managed DNS. Full detail in `CLAUDE.md`'s
+  "Infrastructure" section.
+- `JavierArevalo/PalcosMX` is the single shared repo (private) going
+  forward. Mauricio's independent 65-commit fork was merged in after a
+  verified migration dry-run and a full passing test suite.
+- Commits carry `Co-Authored-By: Claude` trailers — this **overrides** the
+  historical "no AI attribution" rule further down this file and in the old
+  `HANDOFF.md` convention list, per Javier's standing instruction.
+- Background jobs (`runner.py`) run via a GitHub Actions workflow every 30
+  minutes — not Render Cron (no free tier) and not Vercel Cron (this fork
+  isn't on Vercel).
+- All 13 points of real tester feedback (from Marcela, across two rounds)
+  are resolved — see the README's "Latest updates" for the short version,
+  `docs/FOUNDERS.md` for the full picture.
+- Ran a 110-persona consumer-panel simulation (100 renters, 10 owners) and
+  shipped every actionable finding: payment/deposit policy visibility,
+  owner-onboarding reassurance, concert venues added to the catalogue
+  (`stadiums.py`/`events.py`), "pay today" pricing (`charge_now`/
+  `payment_mode` on feed entries), a trust badge for boxes with no reviews
+  yet, a WhatsApp chip-in payment link, and a full invite-only
+  private-listing feature (`is_private` on `Listing`, migration
+  `74a7f61f5f44`, `GET /api/listings/<id>`, `/palco/<listing_id>`).
+- Researched Mexico's real palco-owner landscape (associations, law firms,
+  competitors, the informal resale market) and built a phased outreach
+  plan — see `docs/OUTREACH_ROADMAP.md`.
+- New founder-facing docs: `docs/FOUNDERS.md` (full status, strategy, and
+  risks) and `docs/INVESTORS.md` (strengths and opportunity only, by
+  design — cautions belong in `FOUNDERS.md`, not there).
+
+### Open — high priority
+
+- Configure live `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` on the
+  Render deployment. The code works end to end; it's just not switched on
+  — real payments aren't moving yet.
+- Stripe Connect onboarding for owner payouts (`payment.owner_share` is
+  only recorded, never transferred).
+- Execute `docs/OUTREACH_ROADMAP.md` — contacts are identified and
+  sequenced, nothing has been sent yet.
+
+### Open — low priority
+
+- Full multi-payer group payment-splitting (the cheap WhatsApp chip-in
+  version already shipped instead).
+- Co-owner revenue-split support for shared/family boxes.
+- Drop the legacy `users.role` column.
+- Delete the old suspended Render account.
+- Test real notification-email deliverability with actual (non-demo) users
+  at small scale.
+
+---
+
+> **Note:** everything below this point — the Vercel project, that Neon
+> project, the old `palcos-mx.com` domain, that Stripe account — describes
+> Mauricio's own independent deployment at the time his `main` was merged
+> into this fork (through 2026-11-09). Kept as a historical record of the
+> code's origin, not this fork's current status — see "Current status"
+> above for that.
 
 ## Done today (all on main)
 
