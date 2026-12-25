@@ -107,6 +107,16 @@ for why and `GLOSSARY.md` for the vocabulary.
 - **Requests** refuse guest counts above the palco's capacity, stay open
   with a confirmation panel once sent, and treat catering as "ask the owner
   for options", not a PalcosMX service.
+- **Private (invite-only) listings**: an owner can mark a listing private
+  when publishing a date (`BoxCard.tsx` / `OnboardingAvailabilityStep.tsx`).
+  It never appears in any feed or `/explorar` — `available_boxes()` excludes
+  it outright — but it gets its own direct link (`/palco/<listing_id>`,
+  copied to the clipboard automatically when created) that a renter can
+  open, view, and request through like any other listing. For an owner who
+  already has their own renter lined up and just wants the platform's
+  payment/escrow/damage-deposit protection without public discovery. No
+  invite code beyond the link itself — same access model as every other id
+  in this app.
 
 ## Payments
 
@@ -183,6 +193,14 @@ both local dev and the live deployment.
 Run the tests with `uv run pytest`.
 
 ## What changed most recently
+
+- **Private (invite-only) listings**, end to end — see "Catalogue, events
+  and browsing" above. New `is_private` column on `Listing` (migration
+  `74a7f61f5f44`, verified against a database with existing rows before
+  landing), `available_boxes()` excludes them, a new
+  `GET /api/listings/<id>` reaches one directly, and `/palco/:id`
+  (`PrivateListing.tsx`) is the renter-facing landing page — reuses
+  `ListingCard`/`RequestDialog` unchanged, no new frontend types needed.
 
 - **Triaged a second round of tester feedback (7 points, in Spanish).** Six
   were already fixed by Mauricio's prior work: preferences now ask about
