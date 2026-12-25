@@ -16,7 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CreditCard, ScrollText, MessageSquareHeart, Ban } from "lucide-react";
+import { CreditCard, ScrollText, MessageSquareHeart, Ban, Share2 } from "lucide-react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { Textarea } from "@/components/ui/textarea";
 import AppShell from "@/components/layout/AppShell";
@@ -90,6 +90,23 @@ function RequestCard({ request, onSurvey }: { request: RentRequest; onSurvey: (i
       : `Pagar ${formatMXN(plan.charge_now)} con tarjeta`
     : "Pagar con tarjeta";
   const canCancel = request.status === "accepted" || request.status === "reserved" || request.status === "paid";
+
+  // Not real payment-splitting (one card still pays the real charge) — just
+  // a WhatsApp message so the organizer can collect from their group outside
+  // the app, which is what testers were already doing by hand.
+  const shareChipIn = () => {
+    const chargeNow = plan?.charge_now ?? request.price;
+    const guests = request.expected_guests;
+    const perPerson = guests && guests > 0 ? chargeNow / guests : null;
+    const lines = [
+      `Vamos a rentar un palco para el ${formatDate(request.date)}${request.event_type ? ` (${request.event_type})` : ""}.`,
+      perPerson
+        ? `Entre ${guests} personas serían ${formatMXN(perPerson)} cada uno (total ${formatMXN(chargeNow)}).`
+        : `El total a pagar ahora es ${formatMXN(chargeNow)}.`,
+      "Mándame tu parte cuando puedas 🙌",
+    ];
+    window.open(`https://wa.me/?text=${encodeURIComponent(lines.join(" "))}`, "_blank", "noopener,noreferrer");
+  };
 
   const instructions = () => run(() => api(`/api/requests/${request.id}/instructions`));
 
@@ -178,6 +195,11 @@ function RequestCard({ request, onSurvey }: { request: RentRequest; onSurvey: (i
         {request.status === "accepted" && (
           <Button onClick={pay} disabled={busy} size="sm" className="btn-gold rounded-sm">
             <CreditCard size={14} /> {busy ? "Redirigiendo a Stripe..." : payLabel}
+          </Button>
+        )}
+        {request.status === "accepted" && (request.expected_guests ?? 0) > 1 && (
+          <Button onClick={shareChipIn} size="sm" variant="outline" className="rounded-sm">
+            <Share2 size={14} /> Compartir con tu grupo
           </Button>
         )}
         {request.status === "reserved" && pay_?.balance_status !== "paid" && (
