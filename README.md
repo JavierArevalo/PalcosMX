@@ -17,6 +17,15 @@ with Base44 touches). **Live at [palcosmx.com](https://palcosmx.com).**
   retired after migrating to a separate, billing-isolated Render account
   and cutting `palcosmx.com` over to it. Currently just sitting suspended,
   not costing anything, but worth cleaning up eventually.
+- [ ] **(Low priority)** Real group payment-splitting — each guest pays
+  their own share directly, rather than one organizer's card covering the
+  whole charge. Needs a "who owes what" data model, multiple Stripe
+  charges per booking instead of one, and a reworked `refund_for` that
+  handles several payers. The cheap version shipped instead: an accepted
+  request has a "Compartir con tu grupo" button that opens a pre-filled
+  WhatsApp message with the per-person share — no in-app splitting, just
+  a nudge for the organizer to collect from friends the way they already
+  do by hand (`RenterDashboard.tsx`).
 - [ ] Test and send real notification emails to actual renters/owners (not
   just the demo accounts) to confirm deliverability at small scale.
 - [ ] A tester's work-email confirmation code never arrived, almost
