@@ -26,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { ShieldCheck } from "lucide-react";
 
 const outfit = { fontFamily: "'Outfit', sans-serif" } as const;
 
@@ -234,6 +235,16 @@ export default function RequestDialog({
               style={outfit}
               {...form.register("message")}
             />
+          </div>
+
+          <div className="rounded-md border border-white/8 bg-white/[0.02] p-3 flex gap-2.5 text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>
+            <ShieldCheck size={15} className="text-[oklch(0.72_0.12_75)] shrink-0 mt-0.5" />
+            <p>
+              No se cobra nada hasta que el propietario acepte. El pago completo incluye un depósito en garantía
+              que se te regresa después del evento, salvo que el propietario reclame parte por daños (con
+              evidencia, y tienes 72 h para responder). Si cancelas con más de 7 días de anticipación, se
+              conserva solo el anticipo; cancelaciones más cerca del evento retienen más del total.
+            </p>
           </div>
 
           <DialogFooter>
