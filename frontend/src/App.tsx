@@ -17,12 +17,14 @@ import Solicitudes from "./pages/Solicitudes";
 import NotFound from "./pages/NotFound";
 import OwnerOnboarding from "./pages/OwnerOnboarding";
 import BecomeOwner from "./pages/BecomeOwner";
+import PrivateListing from "./pages/PrivateListing";
 
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Home} />
       <Route path="/explorar" component={Explore} />
+      <Route path="/palco/:id" component={PrivateListing} />
       <Route path="/acceso" component={Auth} />
       <Route path="/restablecer" component={ResetPassword} />
       <Route path="/confirmar">

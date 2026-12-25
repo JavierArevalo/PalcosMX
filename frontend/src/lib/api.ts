@@ -242,6 +242,7 @@ export interface BoxListing {
   capacity: number;
   location_in_stadium: string;
   description: string;
+  is_private: boolean;
 }
 
 export interface BoxRequest {

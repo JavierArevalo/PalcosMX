@@ -5,12 +5,20 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CalendarPlus, Trash2, MapPin, Users } from "lucide-react";
+import { CalendarPlus, Trash2, MapPin, Users, Lock, Link as LinkIcon } from "lucide-react";
 import { api, post, del, type Box, type Stadium, type BoxListing, type StadiumEvent } from "@/lib/api";
 import { formatMXN, formatDate } from "@/lib/format";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
+
+function copyPrivateLink(listingId: string) {
+  const url = `${window.location.origin}/palco/${listingId}`;
+  navigator.clipboard.writeText(url)
+    .then(() => toast.success("Enlace copiado — compártelo con tu arrendatario."))
+    .catch(() => toast.error("No se pudo copiar el enlace"));
+}
 
 const outfit = { fontFamily: "'Outfit', sans-serif" } as const;
 const serif = { fontFamily: "'Cormorant Garamond', serif" } as const;
@@ -19,6 +27,7 @@ function ListingForm({ box, onDone }: { box: Box; onDone: () => void }) {
   const [date, setDate] = useState("");
   const [price, setPrice] = useState("");
   const [description, setDescription] = useState("");
+  const [isPrivate, setIsPrivate] = useState(false);
   const [busy, setBusy] = useState(false);
   const { data: stadiumEvents } = useQuery({
     queryKey: ["stadiumEvents", box.stadium_id],
@@ -33,15 +42,18 @@ function ListingForm({ box, onDone }: { box: Box; onDone: () => void }) {
     }
     setBusy(true);
     try {
-      await post<BoxListing>(`/api/boxes/${box.id}/listings`, {
+      const created = await post<BoxListing>(`/api/boxes/${box.id}/listings`, {
         date,
         price: Number(price),
         description: description.trim(),
+        is_private: isPrivate,
       });
       toast.success("Publicación creada.");
+      if (isPrivate) copyPrivateLink(created.listing_id);
       setDate("");
       setPrice("");
       setDescription("");
+      setIsPrivate(false);
       onDone();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo publicar");
@@ -60,6 +72,10 @@ function ListingForm({ box, onDone }: { box: Box; onDone: () => void }) {
       {knownEvent && !description && (
         <p className="text-[11px] text-[oklch(0.72_0.12_75)]" style={outfit}>Ese día hay: {knownEvent}. Se usará si no escribes otro evento.</p>
       )}
+      <label className="flex items-center gap-2 text-xs text-[oklch(0.65_0.010_260)] cursor-pointer" style={outfit}>
+        <Checkbox checked={isPrivate} onCheckedChange={(checked) => setIsPrivate(checked === true)} />
+        Privada — solo visible por enlace directo, no aparece en Explorar
+      </label>
       <Button onClick={publish} disabled={busy} size="sm" className="btn-gold rounded-sm w-full">
         <CalendarPlus size={13} /> {busy ? "Publicando..." : "Publicar fecha"}
       </Button>
@@ -118,14 +134,31 @@ export default function BoxCard({ box, stadium }: { box: Box; stadium?: Stadium 
                 {" · "}
                 <span className="text-gold-gradient font-semibold">{formatMXN(l.price)}</span>
                 {l.description && <span className="text-[oklch(0.58_0.010_260)]"> · {l.description}</span>}
+                {l.is_private && (
+                  <span className="ml-2 inline-flex items-center gap-1 text-[oklch(0.72_0.12_75)]">
+                    <Lock size={10} /> Privada
+                  </span>
+                )}
               </div>
-              <button
-                onClick={() => removeListing(l.date)}
-                aria-label="Eliminar publicación"
-                className="text-[oklch(0.50_0.008_260)] hover:text-red-400 transition-colors"
-              >
-                <Trash2 size={14} />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {l.is_private && (
+                  <button
+                    onClick={() => copyPrivateLink(l.listing_id)}
+                    aria-label="Copiar enlace privado"
+                    title="Copiar enlace privado"
+                    className="text-[oklch(0.50_0.008_260)] hover:text-[oklch(0.72_0.12_75)] transition-colors"
+                  >
+                    <LinkIcon size={14} />
+                  </button>
+                )}
+                <button
+                  onClick={() => removeListing(l.date)}
+                  aria-label="Eliminar publicación"
+                  className="text-[oklch(0.50_0.008_260)] hover:text-red-400 transition-colors"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
             </div>
           ))
         )}

@@ -10,11 +10,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CalendarPlus, Check } from "lucide-react";
+import { CalendarPlus, Check, Lock, Link as LinkIcon } from "lucide-react";
 import { api, post, type Box, type StadiumEvent } from "@/lib/api";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { formatDate, formatMXN } from "@/lib/format";
 import { useAuth } from "@/contexts/AuthContext";
@@ -28,10 +29,18 @@ const listingSchema = z.object({
     .min(1, "Ingresa el precio")
     .refine((v) => Number(v) > 0, "Precio inválido"),
   description: z.string().optional(),
+  is_private: z.boolean().optional(),
 });
 type ListingValues = z.infer<typeof listingSchema>;
 
-type AddedListing = { listing_id: string; date: string; price: number };
+type AddedListing = { listing_id: string; date: string; price: number; is_private?: boolean };
+
+function copyPrivateLink(listingId: string) {
+  const url = `${window.location.origin}/palco/${listingId}`;
+  navigator.clipboard.writeText(url)
+    .then(() => toast.success("Enlace copiado — compártelo con tu arrendatario."))
+    .catch(() => toast.error("No se pudo copiar el enlace"));
+}
 
 export default function OnboardingAvailabilityStep({ box, onFinish }: { box: Box; onFinish: () => void }) {
   const queryClient = useQueryClient();
@@ -59,10 +68,12 @@ export default function OnboardingAvailabilityStep({ box, onFinish }: { box: Box
         date: values.date,
         price: Number(values.price),
         description: values.description || "",
+        is_private: values.is_private ?? false,
       });
       setAdded((prev) => [...prev, listing]);
       toast.success("Fecha publicada.");
-      form.reset({ date: "", price: "", description: "" });
+      if (values.is_private) copyPrivateLink(listing.listing_id);
+      form.reset({ date: "", price: "", description: "", is_private: false });
       queryClient.invalidateQueries({ queryKey: ["myBoxes"] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo publicar la fecha");
@@ -132,6 +143,14 @@ export default function OnboardingAvailabilityStep({ box, onFinish }: { box: Box
           </div>
         )}
 
+        <label className="flex items-center gap-2 text-xs text-[oklch(0.65_0.010_260)] cursor-pointer" style={outfit}>
+          <Checkbox
+            checked={form.watch("is_private") ?? false}
+            onCheckedChange={(checked) => form.setValue("is_private", checked === true)}
+          />
+          Privada — solo visible por enlace directo, no aparece en Explorar
+        </label>
+
         <Button
           type="submit"
           disabled={form.formState.isSubmitting}
@@ -154,8 +173,26 @@ export default function OnboardingAvailabilityStep({ box, onFinish }: { box: Box
               <span className="flex items-center gap-2 text-white">
                 <Check size={14} className="text-[oklch(0.72_0.12_75)]" />
                 {formatDate(l.date)}
+                {l.is_private && (
+                  <span className="inline-flex items-center gap-1 text-[oklch(0.72_0.12_75)]">
+                    <Lock size={10} /> Privada
+                  </span>
+                )}
               </span>
-              <span className="text-[oklch(0.58_0.010_260)]">{formatMXN(l.price)}</span>
+              <span className="flex items-center gap-2">
+                <span className="text-[oklch(0.58_0.010_260)]">{formatMXN(l.price)}</span>
+                {l.is_private && (
+                  <button
+                    type="button"
+                    onClick={() => copyPrivateLink(l.listing_id)}
+                    aria-label="Copiar enlace privado"
+                    title="Copiar enlace privado"
+                    className="text-[oklch(0.50_0.008_260)] hover:text-[oklch(0.72_0.12_75)] transition-colors"
+                  >
+                    <LinkIcon size={14} />
+                  </button>
+                )}
+              </span>
             </div>
           ))}
         </div>

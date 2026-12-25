@@ -152,9 +152,12 @@ class BookingEngine:
         return box
 
     def add_listing(self, box_id: str, date: str, price: float,
-                     capacity: Optional[int] = None, description: str = "") -> Listing:
+                     capacity: Optional[int] = None, description: str = "",
+                     is_private: bool = False) -> Listing:
         """Add Listing(): owner posts a date for which they want to rent
-        their private box. Only verified owners can publish."""
+        their private box. Only verified owners can publish. A private
+        listing never appears in available_boxes()/the renter feed — only
+        by its own direct link, via get_listing()."""
         box = self._get_box(box_id)
         owner_profile = self._get_user(box.owner_id).owner_profile
         if owner_profile is not None and not owner_profile.can_create_boxes:
@@ -166,7 +169,7 @@ class BookingEngine:
             description = events.event_on(stadium.name, date) if stadium else None
             description = description or ""
         self._require_upcoming(date)
-        listing = box.add_listing(date, price, capacity, description)
+        listing = box.add_listing(date, price, capacity, description, is_private)
         db_session.flush()
         return listing
 
@@ -901,15 +904,29 @@ class BookingEngine:
 
     def available_boxes(self, stadium_id: Optional[str] = None) -> list[dict]:
         """Available boxes(): queries all boxes to see which upcoming dates
-        are available, sorted by date then stadium, for use in the renter feed."""
+        are available, sorted by date then stadium, for use in the renter feed.
+        Never includes a private (invite-only) listing — those are only
+        reachable by their own direct link, via get_listing()."""
         stmt = (select(Listing, PrivateBox)
                 .join(PrivateBox, Listing.box_id == PrivateBox.id)
                 .where(Listing.date >= payments.today())
+                .where(Listing.is_private.is_(False))
                 .order_by(Listing.date, PrivateBox.stadium_id))
         if stadium_id:
             stmt = stmt.where(PrivateBox.stadium_id == stadium_id)
         return [{"box": box, "listing": listing}
                 for listing, box in db_session.execute(stmt)]
+
+    def get_listing(self, listing_id: str) -> Optional[dict]:
+        """A single listing by id, private or not — the direct-link landing
+        page (/palco/<listing_id>) is the only other way to reach a private
+        one, so this intentionally bypasses the is_private filter above."""
+        row = db_session.execute(
+            select(Listing, PrivateBox)
+            .join(PrivateBox, Listing.box_id == PrivateBox.id)
+            .where(Listing.listing_id == listing_id)
+        ).first()
+        return {"box": row[1], "listing": row[0]} if row else None
 
     # =======================================================================
     # Feed functionality (for renter)

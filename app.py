@@ -359,7 +359,8 @@ def api_add_listing(box_id):
     d = request.json or {}
     try:
         listing = engine.add_listing(box.id, d["date"], float(d["price"]),
-                                      d.get("capacity"), d.get("description", ""))
+                                      d.get("capacity"), d.get("description", ""),
+                                      bool(d.get("is_private", False)))
         return jsonify(listing.to_dict()), 201
     except (KeyError, ValueError) as e:
         return err(e)
@@ -475,6 +476,20 @@ def api_feed_best_deals():
         j["discount"] = round(d["discount"], 2)
         out.append(j)
     return jsonify(out)
+
+
+@app.get("/api/listings/<listing_id>")
+def api_get_listing(listing_id):
+    """A single listing by its own direct link — deliberately bypasses
+    is_private (see engine.get_listing): this is the only way a private
+    listing is ever reachable, and anyone with the link can view and
+    request it. No stronger access control than the link itself, same as
+    every other id in this app."""
+    entry = engine.get_listing(listing_id)
+    if entry is None:
+        return err("Listing not found", 404)
+    ratings = engine.box_ratings()
+    return jsonify(entry_to_json(entry, ratings))
 
 
 # ---------------------------------------------------------------------------

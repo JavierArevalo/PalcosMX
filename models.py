@@ -60,6 +60,11 @@ class Listing(Base):
     capacity: Mapped[int] = mapped_column(Integer)
     location_in_stadium: Mapped[str] = mapped_column(String, default="")
     description: Mapped[str] = mapped_column(String, default="")
+    # Invite-only: hidden from every renter feed (available_boxes() excludes
+    # it), reachable only by its own direct link (/palco/<listing_id>) — for
+    # an owner who already has a renter lined up and wants the platform's
+    # payment/escrow/damage-deposit protection without public discovery.
+    is_private: Mapped[bool] = mapped_column(Boolean, default=False)
 
     box: Mapped["PrivateBox"] = relationship(back_populates="available_dates")
 
@@ -73,6 +78,7 @@ class Listing(Base):
             "capacity": self.capacity,
             "location_in_stadium": self.location_in_stadium,
             "description": self.description,
+            "is_private": self.is_private,
         }
 
 
@@ -183,7 +189,7 @@ class PrivateBox(Base):
 
     # -- Add Listing() -----------------------------------------------------
     def add_listing(self, date: str, price: float, capacity: Optional[int] = None,
-                     description: str = "") -> Listing:
+                     description: str = "", is_private: bool = False) -> Listing:
         """Owner publishes their private box to be rented for a specific
         date. Modifies 'array of available dates'."""
         listing = Listing(
@@ -193,6 +199,7 @@ class PrivateBox(Base):
             stadium_id=self.stadium_id,
             location_in_stadium=self.location_in_stadium,
             description=description,
+            is_private=is_private,
         )
         self.available_dates.append(listing)
         return listing

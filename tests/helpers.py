@@ -52,8 +52,8 @@ def demo_owner(app):
     return client, r.get_json()["id"]
 
 
-def listing(owner, box_id, date, price=1000.0):
-    r = owner.post(f"/api/boxes/{box_id}/listings", json={"date": date, "price": price})
+def listing(owner, box_id, date, price=1000.0, is_private=False):
+    r = owner.post(f"/api/boxes/{box_id}/listings", json={"date": date, "price": price, "is_private": is_private})
     assert r.status_code == 201, r.get_json()
     return r.get_json()
 
