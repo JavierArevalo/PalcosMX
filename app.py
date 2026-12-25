@@ -89,7 +89,8 @@ def seed():
     azteca = engine.create_stadium("Estadio Azteca", "Ciudad de México", 19.3029, -99.1505)
     monterrey = engine.create_stadium("Estadio de Monterrey", "Monterrey", 25.6693, -100.2442)
     jalisco = engine.create_stadium("Estadio Jalisco", "Guadalajara", 20.7014, -103.3396)
-    # The rest of the catalogue is added by stadiums.ensure_stadiums() after seeding.
+    # The rest of the catalogue is added by stadiums.ensure_stadiums() after seeding
+    # (including the concert-only arenas — see ensure_concert_demo_box() below).
 
     # Demo owners: regular accounts with an already-verified owner profile,
     # so they can publish right away on a fresh database.
@@ -177,8 +178,43 @@ def seed():
     db_session.commit()
 
 
+def ensure_concert_demo_box():
+    """Arena Ciudad de México ships in stadiums.CATALOGUE, so ensure_stadiums()
+    above adds it to any database, including one already seeded before it
+    existed (production). But with no boxes it would still look empty to a
+    renter — the explore/preferences screens only show stadiums with real
+    availability. Adds one demo owner + 2 boxes there the same idempotent
+    way, so an already-seeded database gets this too, not just a fresh one."""
+    if engine.get_user_by_email("carlos@example.com") is not None:
+        return
+    arena = next((s for s in engine.list_stadiums() if s.name == "Arena Ciudad de México"), None)
+    if arena is None:
+        return
+    seed_password = os.environ.get("PALCOS_SEED_PASSWORD") or secrets.token_urlsafe(24)
+    owner = engine.create_account("Carlos Medina", "carlos@example.com", seed_password, "Ciudad de México")
+    owner.confirm_account()
+    engine.set_owner_status(owner.id, "verified", "Cuenta de demostración.")
+    owner.is_seed_data = True
+
+    def in_days(days):
+        return (datetime.date.today() + timedelta(days=days)).isoformat()
+
+    for capacity, location, box_desc, date, price, event_desc in [
+        (10, "Nivel Club, Sección A", "Suite íntima con vista directa al escenario",
+         in_days(35), 9000, "Concierto — gira internacional de pop"),
+        (16, "Nivel Club, Sección C", "Suite con terraza y servicio de bar",
+         in_days(50), 11500, "Festival de rock en español"),
+    ]:
+        box = engine.create_private_box(owner.id, arena.id, capacity=capacity,
+                                         location_in_stadium=location, description=box_desc)
+        box.is_seed_data = True
+        engine.add_listing(box.id, date, price, description=event_desc)
+    db_session.commit()
+
+
 seed()
 stadiums.ensure_stadiums()      # the full catalogue, also on databases seeded before it existed
+ensure_concert_demo_box()       # same idea, for the one non-football venue's starter inventory
 engine.refresh_demo_listings()  # demo palcos always show upcoming dates
 
 

@@ -18,6 +18,7 @@ CALENDAR: dict[str, dict[str, str]] = {
         "2026-12-05": "Liguilla, cuartos de final",
         "2026-12-12": "Liguilla, semifinal",
         "2026-12-19": "Liguilla, final de ida",
+        "2027-01-30": "Concierto — gira internacional de pop",
     },
     "Estadio de Monterrey": {
         "2026-11-22": "Rayados vs Tigres (Clásico Regiomontano)",
@@ -35,10 +36,20 @@ CALENDAR: dict[str, dict[str, str]] = {
     "Estadio Akron": {
         "2026-11-27": "Chivas vs Pumas",
         "2026-12-11": "Liguilla, semifinal",
+        "2027-02-13": "Festival de rock en español",
     },
     "Estadio Universitario": {
         "2026-11-29": "Tigres vs América",
         "2026-12-12": "Liguilla, semifinal",
+    },
+    "Arena Ciudad de México": {
+        "2027-01-23": "Concierto — gira mundial de pop",
+        "2027-02-06": "Concierto — rock alternativo",
+        "2027-02-20": "Noche de comedia y música en vivo",
+    },
+    "Auditorio Telmex": {
+        "2027-01-16": "Concierto — balada y pop en español",
+        "2027-02-27": "Festival de música electrónica",
     },
 }
 

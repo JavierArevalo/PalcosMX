@@ -13,7 +13,9 @@ from sqlalchemy import select
 from db import db_session
 from models import Stadium
 
-# (name, city, latitude, longitude) — Liga MX venues plus the big concert stadiums.
+# (name, city, latitude, longitude) — Liga MX venues plus the big concert stadiums
+# and two dedicated concert arenas (no football hosted there at all), so renters
+# looking for a concert rather than a match have real inventory to find.
 CATALOGUE = [
     ("Estadio Azteca", "Ciudad de México", 19.3029, -99.1505),
     ("Estadio Ciudad de los Deportes", "Ciudad de México", 19.3860, -99.1828),
@@ -34,6 +36,8 @@ CATALOGUE = [
     ("Estadio BBVA", "Guadalupe", 25.6693, -100.2442),
     ("Estadio Kraken", "Mazatlán", 23.2297, -106.3973),
     ("Estadio Ciudad de los Deportes (Béisbol)", "Ciudad de México", 19.3860, -99.1828),
+    ("Arena Ciudad de México", "Cuautitlán Izcalli", 19.6334, -99.1960),
+    ("Auditorio Telmex", "Zapopan", 20.6879, -103.4160),
 ]
 
 
