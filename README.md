@@ -1,5 +1,20 @@
 # Palcos
 
+## Latest updates
+
+**Done:**
+- Resolved all 13 tester feedback points from Marcela, across two rounds (sort/date-picker bugs, stadium list, preferences flow, guest-capacity validation, confirmation messaging, and more)
+- Ran a 110-persona consumer-panel simulation (100 renters + 10 box owners) to pressure-test the pitch before real users see it
+- Shipped every actionable fix the simulation surfaced: payment/deposit policy visibility, owner-onboarding reassurance, concert venues, "pay today" pricing, a new-listing trust badge, a group chip-in payment link, and a full invite-only private-listing feature
+- Researched Mexico's real palco-owner landscape (associations, law firms, competitors, informal resale market) and built a phased outreach roadmap
+
+**Open items:**
+- **(High priority)** Configure live Stripe keys — real payments aren't moving yet, still running the simulated fallback
+- Stripe Connect for owner payouts — each owner's share is tracked but not yet paid out automatically
+- Execute the outreach roadmap — first real contact with AMTPP and the other tiers
+- **(Low priority)** Full group payment-splitting (multi-payer) — the cheap WhatsApp chip-in version already shipped instead
+- **(Low priority)** Delete the old suspended Render account
+
 A working prototype of the private-box rental marketplace from the technical
 roadmap: owners list a suite for a specific game date, renters request it,
 the owner accepts or declines, payment (simulated) moves the booking to
