@@ -5,7 +5,7 @@
  * Stripe call), same spirit as the simulated email confirmation.
  */
 import { useState } from "react";
-import { CheckCircle2, CreditCard } from "lucide-react";
+import { CheckCircle2, CreditCard, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { post } from "@/lib/api";
@@ -41,6 +41,15 @@ export default function OnboardingInfoStep({ onContinue }: { onContinue: () => v
 
   return (
     <div className="space-y-6">
+      <div className="rounded-md border border-white/8 bg-white/[0.02] p-3 flex gap-2.5 text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>
+        <ShieldCheck size={15} className="text-[oklch(0.72_0.12_75)] shrink-0 mt-0.5" />
+        <p>
+          Publicar es gratis — si una fecha no se renta, no pierdes nada. Cuando sí se renta, te quedas con el
+          85% del precio (PalcosMX retiene 15%). Cada reserva incluye un depósito en garantía que puedes
+          reclamar, con evidencia, si el arrendatario deja daños.
+        </p>
+      </div>
+
       <div className="space-y-1 text-sm" style={outfit}>
         <div className="flex justify-between border-b border-white/6 pb-2">
           <span className="text-[oklch(0.58_0.010_260)]">Nombre</span>
