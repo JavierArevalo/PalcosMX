@@ -244,6 +244,7 @@ def entry_to_json(entry, ratings=None):
     box, listing = entry["box"], entry["listing"]
     stadium = engine.get_stadium(box.stadium_id)
     box_rating = (ratings or {}).get(box.id)
+    plan = payments.plan_for(listing.price, listing.date)
     return {
         "listing_id": listing.listing_id,
         "date": listing.date,
@@ -259,6 +260,11 @@ def entry_to_json(entry, ratings=None):
         "stadium_city": stadium.city if stadium else "",
         "rating": box_rating["rating"] if box_rating else None,
         "review_count": box_rating["review_count"] if box_rating else 0,
+        # What a renter actually pays today, not the full price — the
+        # reservation-fee plan (payments.py) already lets most bookings start
+        # at 20% down, but listing cards only ever showed the full total.
+        "charge_now": plan["charge_now"],
+        "payment_mode": plan["mode"],
     }
 
 

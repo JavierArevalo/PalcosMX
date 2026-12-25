@@ -48,11 +48,15 @@ export default function ListingCard({
               Ahorra {formatMXN(entry.discount!)}
             </span>
           )}
-          {entry.rating != null && (
+          {entry.rating != null ? (
             <span className="flex items-center gap-1 px-2.5 py-1 bg-[oklch(0.09_0.005_260/80%)] backdrop-blur-sm rounded-sm border border-white/10" style={outfit}>
               <Star size={11} className="fill-[oklch(0.72_0.12_75)] text-[oklch(0.72_0.12_75)]" />
               <span className="text-xs font-semibold text-white">{entry.rating}</span>
               <span className="text-xs text-[oklch(0.50_0.008_260)]">({entry.review_count})</span>
+            </span>
+          ) : (
+            <span className="px-2.5 py-1 bg-[oklch(0.09_0.005_260/80%)] backdrop-blur-sm rounded-sm border border-white/10 text-xs text-[oklch(0.65_0.010_260)]" style={outfit}>
+              Nuevo en PalcosMX
             </span>
           )}
         </div>
@@ -101,10 +105,10 @@ export default function ListingCard({
           <div className="flex items-center gap-3">
             <div className="text-right">
               <span className="text-xl font-bold text-gold-gradient" style={serif}>
-                {formatMXN(entry.price)}
+                {entry.payment_mode === "reservation" ? `Desde ${formatMXN(entry.charge_now)}` : formatMXN(entry.price)}
               </span>
               <span className="text-xs text-[oklch(0.50_0.008_260)] block" style={outfit}>
-                por evento
+                {entry.payment_mode === "reservation" ? `hoy · ${formatMXN(entry.price)} total` : "por evento"}
               </span>
             </div>
             {actionLabel ? (

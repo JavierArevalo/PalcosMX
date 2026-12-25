@@ -153,6 +153,8 @@ export interface FeedEntry {
   review_count: number;
   fair_value?: number;
   discount?: number;
+  charge_now: number;
+  payment_mode: "reservation" | "full";
 }
 
 export interface RentRequest {
